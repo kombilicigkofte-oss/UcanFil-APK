@@ -34,6 +34,11 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/accounts/$(userId[5:69]));
     }
 
+    function isGuestUid(userId) {
+      return userId is string
+        && userId.matches('^guest_[a-z0-9]{6,32}$');
+    }
+
     function isNotBannedUid(uid) {
       return !exists(/databases/$(database)/documents/banned_uids/$(uid));
     }
@@ -80,9 +85,23 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidPublicProfileExtras(data) {
+      return (!('frameId' in data) || (data.frameId is string && data.frameId.size() <= 40))
+        && (!('bgId' in data) || (data.bgId is string && data.bgId.size() <= 40))
+        && (!('badgeId' in data) || (data.badgeId is string && data.badgeId.size() <= 40))
+        && (!('titleId' in data) || (data.titleId is string && data.titleId.size() <= 40))
+        && (!('nameEffectId' in data) || (data.nameEffectId is string && data.nameEffectId.size() <= 40))
+        && (!('playerLevel' in data) || (data.playerLevel is number && data.playerLevel >= 1 && data.playerLevel <= 200))
+        && (!('playerXp' in data) || (data.playerXp is number && data.playerXp >= 0 && data.playerXp <= 9999999));
+    }
+
     function isValidLeaderboardEntry(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'bestScore', 'difficulty', 'bodyType', 'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'bestScore', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId', 'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'bestScore', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId',
+          'frameId', 'bgId', 'badgeId', 'titleId', 'nameEffectId', 'playerLevel', 'playerXp',
+          'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'
+        ])
         && data.uid == userId
         && isValidId(data.uid)
         && isCleanDisplayName(data.displayName)
@@ -96,6 +115,7 @@ service cloud.firestore {
         && (!('suitId' in data) || (data.suitId is string && data.suitId.size() <= 40))
         && (!('petId' in data) || (data.petId is string && data.petId.size() <= 40))
         && (!('nameColorId' in data) || (data.nameColorId is string && data.nameColorId.size() <= 40))
+        && isValidPublicProfileExtras(data)
         && data.isCreator is bool
         && (data.isCreator == false || isCreatorUid(userId))
         && data.hasCustomName is bool
@@ -106,7 +126,11 @@ service cloud.firestore {
 
     function isValidLeveledLeaderboardEntry(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'maxLevel', 'bestLevelScore', 'completedLevels', 'difficulty', 'bodyType', 'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'maxLevel', 'bestLevelScore', 'completedLevels', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId', 'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'maxLevel', 'bestLevelScore', 'completedLevels', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId',
+          'frameId', 'bgId', 'badgeId', 'titleId', 'nameEffectId', 'playerLevel', 'playerXp',
+          'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'
+        ])
         && data.uid == userId
         && isValidId(data.uid)
         && isCleanDisplayName(data.displayName)
@@ -122,6 +146,7 @@ service cloud.firestore {
         && (!('suitId' in data) || (data.suitId is string && data.suitId.size() <= 40))
         && (!('petId' in data) || (data.petId is string && data.petId.size() <= 40))
         && (!('nameColorId' in data) || (data.nameColorId is string && data.nameColorId.size() <= 40))
+        && isValidPublicProfileExtras(data)
         && data.isCreator is bool
         && (data.isCreator == false || isCreatorUid(userId))
         && data.hasCustomName is bool
@@ -149,7 +174,58 @@ service cloud.firestore {
           );
     }
 
-    function isValidUserProgress(data, userId) {
+    function isValidCrateInventoryMap(inv) {
+      return inv is map
+        && inv.keys().hasAll(['standard', 'epic', 'mythic'])
+        && inv.keys().hasOnly(['standard', 'epic', 'mythic', 'outfit', 'leveled_outfit', 'special', 'toon_chaos', 'toon_pet', 'toon_costume'])
+        && inv.standard is number && inv.standard >= 0 && inv.standard <= 9999
+        && inv.epic is number && inv.epic >= 0 && inv.epic <= 9999
+        && inv.mythic is number && inv.mythic >= 0 && inv.mythic <= 9999
+        && (!('outfit' in inv) || (inv.outfit is number && inv.outfit >= 0 && inv.outfit <= 9999))
+        && (!('leveled_outfit' in inv) || (inv.leveled_outfit is number && inv.leveled_outfit >= 0 && inv.leveled_outfit <= 9999))
+        && (!('special' in inv) || (inv.special is number && inv.special >= 0 && inv.special <= 9999))
+        && (!('toon_chaos' in inv) || (inv.toon_chaos is number && inv.toon_chaos >= 0 && inv.toon_chaos <= 9999))
+        && (!('toon_pet' in inv) || (inv.toon_pet is number && inv.toon_pet >= 0 && inv.toon_pet <= 9999))
+        && (!('toon_costume' in inv) || (inv.toon_costume is number && inv.toon_costume >= 0 && inv.toon_costume <= 9999));
+    }
+
+    function isValidProfileCustomizationMap(pc) {
+      return pc is map
+        && pc.keys().hasOnly(['frameId', 'bgId', 'badgeId', 'titleId', 'nameEffectId', 'scoreEffectId', 'entryAnimId', 'winAnimId'])
+        && (!('frameId' in pc) || (pc.frameId is string && pc.frameId.size() <= 40))
+        && (!('bgId' in pc) || (pc.bgId is string && pc.bgId.size() <= 40))
+        && (!('badgeId' in pc) || (pc.badgeId is string && pc.badgeId.size() <= 40))
+        && (!('titleId' in pc) || (pc.titleId is string && pc.titleId.size() <= 40))
+        && (!('nameEffectId' in pc) || (pc.nameEffectId is string && pc.nameEffectId.size() <= 40))
+        && (!('scoreEffectId' in pc) || (pc.scoreEffectId is string && pc.scoreEffectId.size() <= 40))
+        && (!('entryAnimId' in pc) || (pc.entryAnimId is string && pc.entryAnimId.size() <= 40))
+        && (!('winAnimId' in pc) || (pc.winAnimId is string && pc.winAnimId.size() <= 40));
+    }
+
+    function isValidBattlePassMap(bp) {
+      return bp is map
+        && bp.keys().hasAll(['seasonId', 'seasonNumber', 'passXp', 'isPremium', 'claimedFreeLevels', 'claimedPremiumLevels'])
+        && bp.keys().hasOnly([
+          'seasonId', 'seasonNumber', 'passXp', 'isPremium',
+          'claimedFreeLevels', 'claimedPremiumLevels',
+          'dailyKey', 'weeklyKey', 'questProgress', 'questClaimedIds',
+          'claimHistory', 'archives'
+        ])
+        && bp.seasonId is string && bp.seasonId.size() <= 40
+        && bp.seasonNumber is number && bp.seasonNumber >= 1 && bp.seasonNumber <= 999
+        && bp.passXp is number && bp.passXp >= 0 && bp.passXp <= 9999999
+        && bp.isPremium is bool
+        && bp.claimedFreeLevels is list && bp.claimedFreeLevels.size() <= 50
+        && bp.claimedPremiumLevels is list && bp.claimedPremiumLevels.size() <= 50
+        && (!('dailyKey' in bp) || (bp.dailyKey is string && bp.dailyKey.size() <= 20))
+        && (!('weeklyKey' in bp) || (bp.weeklyKey is string && bp.weeklyKey.size() <= 20))
+        && (!('questProgress' in bp) || (bp.questProgress is map && bp.questProgress.size() <= 60))
+        && (!('questClaimedIds' in bp) || (bp.questClaimedIds is list && bp.questClaimedIds.size() <= 60))
+        && (!('claimHistory' in bp) || (bp.claimHistory is list && bp.claimHistory.size() <= 120))
+        && (!('archives' in bp) || (bp.archives is list && bp.archives.size() <= 24));
+    }
+
+    function isValidUserProgressBase(data, userId) {
       return data.keys().hasAll(['uid', 'peanutBank', 'bodyType', 'unlockedIds', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'peanutBank', 'bodyType', 'unlockedIds', 'equippedHat', 'equippedGlasses',
@@ -161,14 +237,22 @@ service cloud.firestore {
           'leveledBodyType', 'leveledEquippedHat', 'leveledEquippedGlasses', 'leveledEquippedSkin',
           'leveledEquippedTrail', 'leveledEquippedSuit', 'leveledEquippedPet', 'leveledEquippedNameColor',
           'unlockedAchievements', 'bestLeveledCleanFlightSec',
-          'crateInventory', 'savedCharacters', 'updatedAt'
+          'crateInventory', 'savedCharacters',
+          'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
+          'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
+          'updatedAt'
         ])
         && data.uid == userId
         && isValidId(data.uid)
         && data.peanutBank is number && data.peanutBank >= 0 && data.peanutBank <= 9999999
         && data.bodyType in ['slim', 'normal', 'chubby']
-        && data.unlockedIds is list && data.unlockedIds.size() >= 1 && data.unlockedIds.size() <= 400 && data.unlockedIds[0] is string
-        && (!('equippedHat' in data) || (data.equippedHat is string && data.equippedHat.size() <= 40))
+        && data.unlockedIds is list && data.unlockedIds.size() >= 1 && data.unlockedIds.size() <= 600 && data.unlockedIds[0] is string
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserProgressFields(data) {
+      return (!('equippedHat' in data) || (data.equippedHat is string && data.equippedHat.size() <= 40))
         && (!('equippedGlasses' in data) || (data.equippedGlasses is string && data.equippedGlasses.size() <= 40))
         && (!('equippedSkin' in data) || (data.equippedSkin is string && data.equippedSkin.size() <= 40))
         && (!('equippedTrail' in data) || (data.equippedTrail is string && data.equippedTrail.size() <= 40))
@@ -188,7 +272,7 @@ service cloud.firestore {
         && (!('bestEasy' in data) || (data.bestEasy is number && data.bestEasy >= 0 && data.bestEasy <= 999999))
         && (!('bestClassic' in data) || (data.bestClassic is number && data.bestClassic >= 0 && data.bestClassic <= 999999))
         && (!('bestTurbo' in data) || (data.bestTurbo is number && data.bestTurbo >= 0 && data.bestTurbo <= 999999))
-        && (!('unlockedNameColors' in data) || (data.unlockedNameColors is list && data.unlockedNameColors.size() >= 1 && data.unlockedNameColors.size() <= 60 && data.unlockedNameColors[0] is string))
+        && (!('unlockedNameColors' in data) || (data.unlockedNameColors is list && data.unlockedNameColors.size() >= 1 && data.unlockedNameColors.size() <= 80 && data.unlockedNameColors[0] is string))
         && (!('equippedNameColor' in data) || (data.equippedNameColor is string && data.equippedNameColor.size() <= 40))
         && (!('leveledBodyType' in data) || data.leveledBodyType in ['slim', 'normal', 'chubby'])
         && (!('leveledEquippedHat' in data) || (data.leveledEquippedHat is string && data.leveledEquippedHat.size() <= 40))
@@ -198,61 +282,79 @@ service cloud.firestore {
         && (!('leveledEquippedSuit' in data) || (data.leveledEquippedSuit is string && data.leveledEquippedSuit.size() <= 40))
         && (!('leveledEquippedPet' in data) || (data.leveledEquippedPet is string && data.leveledEquippedPet.size() <= 40))
         && (!('leveledEquippedNameColor' in data) || (data.leveledEquippedNameColor is string && data.leveledEquippedNameColor.size() <= 40))
-        && (!('unlockedAchievements' in data) || (data.unlockedAchievements is list && data.unlockedAchievements.size() <= 60 && (data.unlockedAchievements.size() == 0 || data.unlockedAchievements[0] is string)))
+        && (!('unlockedAchievements' in data) || (data.unlockedAchievements is list && data.unlockedAchievements.size() <= 80 && (data.unlockedAchievements.size() == 0 || data.unlockedAchievements[0] is string)))
         && (!('bestLeveledCleanFlightSec' in data) || (data.bestLeveledCleanFlightSec is number && data.bestLeveledCleanFlightSec >= 0 && data.bestLeveledCleanFlightSec <= 999999))
         && (!('savedCharacters' in data) || (data.savedCharacters is list && data.savedCharacters.size() <= 12))
-        && (!('crateInventory' in data) || (
-          data.crateInventory is map
-          && data.crateInventory.keys().hasAll(['standard', 'epic', 'mythic'])
-          && data.crateInventory.keys().hasOnly(['standard', 'epic', 'mythic', 'outfit', 'leveled_outfit', 'special'])
-          && data.crateInventory.standard is number && data.crateInventory.standard >= 0 && data.crateInventory.standard <= 9999
-          && data.crateInventory.epic is number && data.crateInventory.epic >= 0 && data.crateInventory.epic <= 9999
-          && data.crateInventory.mythic is number && data.crateInventory.mythic >= 0 && data.crateInventory.mythic <= 9999
-          && (!('outfit' in data.crateInventory) || (data.crateInventory.outfit is number && data.crateInventory.outfit >= 0 && data.crateInventory.outfit <= 9999))
-          && (!('leveled_outfit' in data.crateInventory) || (data.crateInventory.leveled_outfit is number && data.crateInventory.leveled_outfit >= 0 && data.crateInventory.leveled_outfit <= 9999))
-          && (!('special' in data.crateInventory) || (data.crateInventory.special is number && data.crateInventory.special >= 0 && data.crateInventory.special <= 9999))
-        ))
-        && data.updatedAt is timestamp
-        && data.updatedAt == request.time;
+        && (!('crateInventory' in data) || isValidCrateInventoryMap(data.crateInventory))
+        && (!('playerXp' in data) || (data.playerXp is number && data.playerXp >= 0 && data.playerXp <= 9999999))
+        && (!('totalGamesPlayed' in data) || (data.totalGamesPlayed is number && data.totalGamesPlayed >= 0 && data.totalGamesPlayed <= 999999))
+        && (!('totalPipesPassed' in data) || (data.totalPipesPassed is number && data.totalPipesPassed >= 0 && data.totalPipesPassed <= 9999999))
+        && (!('totalBossesDefeated' in data) || (data.totalBossesDefeated is number && data.totalBossesDefeated >= 0 && data.totalBossesDefeated <= 999999))
+        && (!('claimedPlayerLevelRewards' in data) || (data.claimedPlayerLevelRewards is list && data.claimedPlayerLevelRewards.size() <= 50))
+        && (!('profileCustomization' in data) || isValidProfileCustomizationMap(data.profileCustomization))
+        && (!('unlockedProfileIds' in data) || (data.unlockedProfileIds is list && data.unlockedProfileIds.size() <= 120))
+        && (!('battlePass' in data) || isValidBattlePassMap(data.battlePass))
+        && (!('friends' in data) || (data.friends is list && data.friends.size() <= 50));
+    }
+
+    function isValidUserProgress(data, userId) {
+      return isValidUserProgressBase(data, userId) && isValidUserProgressFields(data);
+    }
+
+    function isValidSeasonConfig(data, seasonId) {
+      return seasonId == 'current'
+        && data.keys().hasAll(['seasonId', 'seasonNumber', 'seasonName', 'startedAtMs', 'endsAtMs', 'premiumCost', 'serverNow'])
+        && data.keys().hasOnly(['seasonId', 'seasonNumber', 'seasonName', 'themeSubtitle', 'themeColor', 'startedAtMs', 'endsAtMs', 'premiumCost', 'serverNow'])
+        && data.seasonId is string && data.seasonId.size() <= 40
+        && data.seasonNumber is number && data.seasonNumber >= 1 && data.seasonNumber <= 999
+        && data.seasonName is string && data.seasonName.size() <= 60
+        && (!('themeSubtitle' in data) || (data.themeSubtitle is string && data.themeSubtitle.size() <= 80))
+        && (!('themeColor' in data) || (data.themeColor is string && data.themeColor.size() <= 20))
+        && data.startedAtMs is number && data.startedAtMs > 0
+        && data.endsAtMs is number && data.endsAtMs > data.startedAtMs
+        && data.premiumCost is number && data.premiumCost >= 5000 && data.premiumCost <= 50000
+        && data.serverNow is timestamp && data.serverNow == request.time;
+    }
+
+    function crateVal(inv, key) {
+      return (key in inv) ? inv[key] : 0;
+    }
+
+    function crateOpenedDelta(key) {
+      return ('crateInventory' in existing() && 'crateInventory' in incoming() && crateVal(existing().crateInventory, key) > crateVal(incoming().crateInventory, key))
+        ? (crateVal(existing().crateInventory, key) - crateVal(incoming().crateInventory, key))
+        : 0;
+    }
+
+    function crateDeltaValidForKey(key) {
+      let prev = ('crateInventory' in existing()) ? crateVal(existing().crateInventory, key) : 0;
+      let next = ('crateInventory' in incoming()) ? crateVal(incoming().crateInventory, key) : 0;
+      return next <= prev + 100;
     }
 
     function crateOpenPeanutAllowance() {
-      let stdOpened = ('crateInventory' in existing() && 'crateInventory' in incoming() && existing().crateInventory.standard > incoming().crateInventory.standard)
-        ? (existing().crateInventory.standard - incoming().crateInventory.standard) : 0;
-      let epicOpened = ('crateInventory' in existing() && 'crateInventory' in incoming() && existing().crateInventory.epic > incoming().crateInventory.epic)
-        ? (existing().crateInventory.epic - incoming().crateInventory.epic) : 0;
-      let outfitOpened = ('crateInventory' in existing() && 'crateInventory' in incoming() && ('outfit' in existing().crateInventory) && ('outfit' in incoming().crateInventory) && existing().crateInventory.outfit > incoming().crateInventory.outfit)
-        ? (existing().crateInventory.outfit - incoming().crateInventory.outfit) : 0;
-      let leveledOutfitOpened = ('crateInventory' in existing() && 'crateInventory' in incoming() && ('leveled_outfit' in existing().crateInventory) && ('leveled_outfit' in incoming().crateInventory) && existing().crateInventory.leveled_outfit > incoming().crateInventory.leveled_outfit)
-        ? (existing().crateInventory.leveled_outfit - incoming().crateInventory.leveled_outfit) : 0;
-      let specialOpened = ('crateInventory' in existing() && 'crateInventory' in incoming() && ('special' in existing().crateInventory) && ('special' in incoming().crateInventory) && existing().crateInventory.special > incoming().crateInventory.special)
-        ? (existing().crateInventory.special - incoming().crateInventory.special) : 0;
-      let mythicOpened = ('crateInventory' in existing() && 'crateInventory' in incoming() && existing().crateInventory.mythic > incoming().crateInventory.mythic)
-        ? (existing().crateInventory.mythic - incoming().crateInventory.mythic) : 0;
-      return stdOpened * 5 + epicOpened * 5 + outfitOpened * 20 + leveledOutfitOpened * 20 + specialOpened * 60 + mythicOpened * 300;
+      return crateOpenedDelta('standard') * 5
+        + crateOpenedDelta('epic') * 5
+        + crateOpenedDelta('outfit') * 20
+        + crateOpenedDelta('leveled_outfit') * 20
+        + crateOpenedDelta('special') * 60
+        + crateOpenedDelta('toon_chaos') * 25
+        + crateOpenedDelta('toon_pet') * 40
+        + crateOpenedDelta('toon_costume') * 50
+        + crateOpenedDelta('mythic') * 300;
     }
 
     function isValidCrateInventoryDelta() {
-      let outfitPrev = ('crateInventory' in existing() && 'outfit' in existing().crateInventory) ? existing().crateInventory.outfit : 0;
-      let outfitNext = ('crateInventory' in incoming() && 'outfit' in incoming().crateInventory) ? incoming().crateInventory.outfit : 0;
-      let leveledOutfitPrev = ('crateInventory' in existing() && 'leveled_outfit' in existing().crateInventory) ? existing().crateInventory.leveled_outfit : 0;
-      let leveledOutfitNext = ('crateInventory' in incoming() && 'leveled_outfit' in incoming().crateInventory) ? incoming().crateInventory.leveled_outfit : 0;
-      let specialPrev = ('crateInventory' in existing() && 'special' in existing().crateInventory) ? existing().crateInventory.special : 0;
-      let specialNext = ('crateInventory' in incoming() && 'special' in incoming().crateInventory) ? incoming().crateInventory.special : 0;
       return !('crateInventory' in incoming()) || (
-        outfitNext <= outfitPrev + 100 && leveledOutfitNext <= leveledOutfitPrev + 100 && specialNext <= specialPrev + 100 && (
-          ('crateInventory' in existing())
-            ? (
-                incoming().crateInventory.standard <= existing().crateInventory.standard + 100
-                && incoming().crateInventory.epic <= existing().crateInventory.epic + 100
-                && incoming().crateInventory.mythic <= existing().crateInventory.mythic + 100
-              )
-            : (
-                incoming().crateInventory.standard <= 100
-                && incoming().crateInventory.epic <= 100
-                && incoming().crateInventory.mythic <= 100
-              )
-        )
+        crateDeltaValidForKey('standard')
+        && crateDeltaValidForKey('epic')
+        && crateDeltaValidForKey('mythic')
+        && crateDeltaValidForKey('outfit')
+        && crateDeltaValidForKey('leveled_outfit')
+        && crateDeltaValidForKey('special')
+        && crateDeltaValidForKey('toon_chaos')
+        && crateDeltaValidForKey('toon_pet')
+        && crateDeltaValidForKey('toon_costume')
       );
     }
 
@@ -296,6 +398,24 @@ service cloud.firestore {
       allow get: if true;
     }
 
+    // Server-controlled 30-day Battle Pass season state
+    match /seasons/{seasonId} {
+      allow get, list: if true;
+      allow create: if isValidSeasonConfig(incoming(), seasonId)
+        && incoming().seasonNumber == 1
+        && incoming().premiumCost == 5000;
+      allow update: if isValidSeasonConfig(incoming(), seasonId)
+        && (
+          isCreatorUid('acct_kyrmaniacraft')
+          || (
+            incoming().seasonNumber == existing().seasonNumber + 1
+            && incoming().startedAtMs >= existing().endsAtMs
+            && incoming().premiumCost == existing().premiumCost
+          )
+        );
+      allow delete: if isCreatorUid('acct_kyrmaniacraft');
+    }
+
     // Email-hashed accounts with instant signup & creator reservation (no verification code barrier)
     match /accounts/{accountId} {
       allow get: if isValidId(accountId);
@@ -323,7 +443,7 @@ service cloud.firestore {
         && isNotBannedUid(userId)
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().lastNameChangeAt == request.time
-        && (isCreatorUid(userId) || (isRegisteredStandardUid(userId) && incoming().bestScore <= 500));
+        && (isCreatorUid(userId) || ((isRegisteredStandardUid(userId) || isGuestUid(userId)) && incoming().bestScore <= 500));
       allow update: if isValidId(userId)
         && isNotBannedUid(userId)
         && isValidLeaderboardEntry(incoming(), userId)
@@ -332,14 +452,16 @@ service cloud.firestore {
         && (
           isCreatorUid(userId)
           || (
-            isRegisteredStandardUid(userId)
+            (isRegisteredStandardUid(userId) || isGuestUid(userId))
             && incoming().bestScore >= existing().bestScore
             && (incoming().bestScore - existing().bestScore) <= 500
             && (incoming().bestScore == existing().bestScore || request.time >= existing().updatedAt + duration.value(2, 's'))
           )
         )
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'bestScore', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId', 'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'
+          'displayName', 'bestScore', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId',
+          'frameId', 'bgId', 'badgeId', 'titleId', 'nameEffectId', 'playerLevel', 'playerXp',
+          'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isCreatorUid('acct_kyrmaniacraft');
     }
@@ -352,7 +474,7 @@ service cloud.firestore {
         && isNotBannedUid(userId)
         && isValidLeveledLeaderboardEntry(incoming(), userId)
         && incoming().lastNameChangeAt == request.time
-        && (isCreatorUid(userId) || (isRegisteredStandardUid(userId) && incoming().maxLevel <= 100 && incoming().completedLevels <= 100 && incoming().bestLevelScore <= 5000));
+        && (isCreatorUid(userId) || ((isRegisteredStandardUid(userId) || isGuestUid(userId)) && incoming().maxLevel <= 100 && incoming().completedLevels <= 100 && incoming().bestLevelScore <= 5000));
       allow update: if isValidId(userId)
         && isNotBannedUid(userId)
         && isValidLeveledLeaderboardEntry(incoming(), userId)
@@ -361,7 +483,7 @@ service cloud.firestore {
         && (
           isCreatorUid(userId)
           || (
-            isRegisteredStandardUid(userId)
+            (isRegisteredStandardUid(userId) || isGuestUid(userId))
             && incoming().maxLevel >= existing().maxLevel
             && (incoming().maxLevel - existing().maxLevel) <= 10
             && incoming().completedLevels >= existing().completedLevels
@@ -372,7 +494,9 @@ service cloud.firestore {
           )
         )
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'maxLevel', 'bestLevelScore', 'completedLevels', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId', 'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'
+          'displayName', 'maxLevel', 'bestLevelScore', 'completedLevels', 'difficulty', 'bodyType', 'skinId', 'hatId', 'glassesId', 'suitId', 'petId', 'nameColorId',
+          'frameId', 'bgId', 'badgeId', 'titleId', 'nameEffectId', 'playerLevel', 'playerXp',
+          'isCreator', 'hasCustomName', 'lastNameChangeAt', 'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isCreatorUid('acct_kyrmaniacraft');
     }
@@ -387,15 +511,15 @@ service cloud.firestore {
         && (
           isCreatorUid(userId)
           || (
-            isRegisteredStandardUid(userId)
-            && incoming().peanutBank <= 25000
-            && incoming().unlockedIds.size() <= 400
+            (isRegisteredStandardUid(userId) || isGuestUid(userId))
+            && incoming().peanutBank <= 35000
+            && incoming().unlockedIds.size() <= 600
             && (!('unlockedLevel' in incoming()) || incoming().unlockedLevel <= 100)
             && (!('completedLevels' in incoming()) || incoming().completedLevels <= 100)
             && (!('magnetLevel' in incoming()) || incoming().magnetLevel <= 5)
             && (!('doublePeanutLevel' in incoming()) || incoming().doublePeanutLevel <= 5)
             && (!('shieldCount' in incoming()) || incoming().shieldCount <= 99)
-            && (!('unlockedNameColors' in incoming()) || incoming().unlockedNameColors.size() <= 60)
+            && (!('unlockedNameColors' in incoming()) || incoming().unlockedNameColors.size() <= 80)
             && (!('crateInventory' in incoming()) || (
               incoming().crateInventory.standard <= 500
               && incoming().crateInventory.epic <= 250
@@ -403,6 +527,9 @@ service cloud.firestore {
               && (!('outfit' in incoming().crateInventory) || incoming().crateInventory.outfit <= 500)
               && (!('leveled_outfit' in incoming().crateInventory) || incoming().crateInventory.leveled_outfit <= 500)
               && (!('special' in incoming().crateInventory) || incoming().crateInventory.special <= 500)
+              && (!('toon_chaos' in incoming().crateInventory) || incoming().crateInventory.toon_chaos <= 500)
+              && (!('toon_pet' in incoming().crateInventory) || incoming().crateInventory.toon_pet <= 500)
+              && (!('toon_costume' in incoming().crateInventory) || incoming().crateInventory.toon_costume <= 500)
             ))
           )
         );
@@ -413,8 +540,8 @@ service cloud.firestore {
         && (
           isCreatorUid(userId)
           || (
-            isRegisteredStandardUid(userId)
-            && incoming().peanutBank <= existing().peanutBank + 25000 + crateOpenPeanutAllowance()
+            (isRegisteredStandardUid(userId) || isGuestUid(userId))
+            && incoming().peanutBank <= existing().peanutBank + 35000 + crateOpenPeanutAllowance()
             && incoming().unlockedIds.size() <= existing().unlockedIds.size() + 250
             && isValidCrateInventoryDelta()
             && (!('unlockedLevel' in incoming()) || !('unlockedLevel' in existing()) || incoming().unlockedLevel <= existing().unlockedLevel + 50)
@@ -424,8 +551,8 @@ service cloud.firestore {
             && (!('magnetLevel' in incoming()) || incoming().magnetLevel <= 5)
             && (!('doublePeanutLevel' in incoming()) || incoming().doublePeanutLevel <= 5)
             && (!('shieldCount' in incoming()) || incoming().shieldCount <= 99)
-            && (!('unlockedNameColors' in incoming()) || !('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= existing().unlockedNameColors.size() + 60)
-            && (!('unlockedNameColors' in incoming()) || ('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= 60)
+            && (!('unlockedNameColors' in incoming()) || !('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= existing().unlockedNameColors.size() + 80)
+            && (!('unlockedNameColors' in incoming()) || ('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= 80)
             && (
               !('dailyQuestsDate' in existing())
               || !('dailyQuestsDate' in incoming())
@@ -446,7 +573,10 @@ service cloud.firestore {
           'leveledBodyType', 'leveledEquippedHat', 'leveledEquippedGlasses', 'leveledEquippedSkin',
           'leveledEquippedTrail', 'leveledEquippedSuit', 'leveledEquippedPet', 'leveledEquippedNameColor',
           'unlockedAchievements', 'bestLeveledCleanFlightSec',
-          'crateInventory', 'savedCharacters', 'updatedAt'
+          'crateInventory', 'savedCharacters',
+          'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
+          'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
+          'updatedAt'
         ])
         && incoming().diff(existing()).addedKeys().hasOnly([
           'uid', 'peanutBank', 'bodyType', 'unlockedIds', 'equippedHat', 'equippedGlasses', 'equippedSkin',
@@ -458,7 +588,10 @@ service cloud.firestore {
           'leveledBodyType', 'leveledEquippedHat', 'leveledEquippedGlasses', 'leveledEquippedSkin',
           'leveledEquippedTrail', 'leveledEquippedSuit', 'leveledEquippedPet', 'leveledEquippedNameColor',
           'unlockedAchievements', 'bestLeveledCleanFlightSec',
-          'crateInventory', 'savedCharacters', 'updatedAt'
+          'crateInventory', 'savedCharacters',
+          'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
+          'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
+          'updatedAt'
         ]);
       allow delete: if false;
     }

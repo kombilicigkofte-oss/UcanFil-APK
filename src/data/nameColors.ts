@@ -307,6 +307,32 @@ export const NAME_COLOR_CATALOG: NameColorDefinition[] = [
     fastAnimation: true,
     swatchGradient: 'linear-gradient(90deg, #fde047, #ffffff, #f59e0b, #e11d48)',
   },
+  // Battle Pass Exclusive Name Colors (Unlocked via Pass progression)
+  {
+    id: 'nc_bp_free_21',
+    name: 'Savan Meltemi (Pass)',
+    tier: 'epic',
+    cost: 0,
+    colorsLabel: 'Zümrüt · Turkuaz · Limon',
+    swatchGradient: 'linear-gradient(90deg, #34d399, #2dd4bf, #fde047)',
+  },
+  {
+    id: 'nc_bp_free_41',
+    name: 'Gökkuşağı Işığı (Pass)',
+    tier: 'legendary',
+    cost: 0,
+    colorsLabel: 'Gök Mavisi · Mor · Gül',
+    swatchGradient: 'linear-gradient(90deg, #38bdf8, #a855f7, #f472b6)',
+  },
+  {
+    id: 'nc_bp_prem_17',
+    name: 'Sezon Şampiyonu (Premium)',
+    tier: 'emperor',
+    cost: 0,
+    colorsLabel: 'Altın · Siber Cyan · Yakut',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #facc15, #22d3ee, #f43f5e, #ffffff)',
+  },
 ];
 
 export const NAME_COLOR_BY_ID: Record<string, NameColorDefinition> = Object.fromEntries(

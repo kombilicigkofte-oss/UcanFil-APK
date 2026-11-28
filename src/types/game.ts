@@ -45,6 +45,7 @@ export interface CosmeticItem {
   accentColor?: string;
   isNew?: boolean;
   isSpecial?: boolean;
+  isBlackCollection?: boolean;
 }
 
 export interface EquippedCosmetics {
@@ -159,7 +160,16 @@ export interface UpgradesState {
   shieldCount: number; // 0..99
 }
 
-export type CrateTier = 'standard' | 'epic' | 'mythic' | 'outfit' | 'leveled_outfit' | 'special';
+export type CrateTier =
+  | 'standard'
+  | 'epic'
+  | 'mythic'
+  | 'outfit'
+  | 'leveled_outfit'
+  | 'special'
+  | 'toon_chaos'
+  | 'toon_pet'
+  | 'toon_costume';
 
 export interface CrateInventoryState {
   standard: number;
@@ -168,9 +178,12 @@ export interface CrateInventoryState {
   outfit: number;
   leveled_outfit: number;
   special?: number;
+  toon_chaos?: number;
+  toon_pet?: number;
+  toon_costume?: number;
 }
 
-export type AchievementCategory = 'score' | 'flight' | 'level';
+export type AchievementCategory = 'score' | 'flight' | 'level' | 'secret';
 export type MedalTier = 'bronze' | 'silver' | 'gold' | 'diamond' | 'mythic';
 
 export interface AchievementDefinition {
@@ -183,6 +196,162 @@ export interface AchievementDefinition {
   unitLabel: string;
   rewardPeanuts: number;
   rewardCrateTier?: CrateTier;
+  rewardProfileItemId?: string;
+  isSecret?: boolean;
+  secretHint?: string;
+}
+
+export type ProfileItemCategory =
+  | 'profile_frame'
+  | 'profile_bg'
+  | 'profile_badge'
+  | 'title'
+  | 'name_effect'
+  | 'score_effect'
+  | 'entry_anim'
+  | 'win_anim';
+
+export interface ProfileCustomizationItem {
+  id: string;
+  category: ProfileItemCategory;
+  name: string;
+  description: string;
+  rarity: Rarity;
+  cost: number; // 0 if free/pass/level/achievement exclusive
+  unlockSource?: 'default' | 'shop' | 'level' | 'battlepass' | 'achievement';
+  unlockLevelReq?: number;
+  previewColor: string;
+  accentColor?: string;
+  gradient?: string;
+  animated?: boolean;
+  badgeIcon?: string;
+}
+
+export interface ProfileCustomizationState {
+  frameId: string;
+  bgId: string;
+  badgeId: string;
+  titleId: string;
+  nameEffectId: string;
+  scoreEffectId: string;
+  entryAnimId: string;
+  winAnimId: string;
+}
+
+export type BattlePassRewardType =
+  | 'peanuts'
+  | 'pass_xp'
+  | 'profile_frame'
+  | 'profile_bg'
+  | 'profile_badge'
+  | 'title'
+  | 'score_effect'
+  | 'trail'
+  | 'skin'
+  | 'name_color'
+  | 'name_effect'
+  | 'entry_anim'
+  | 'win_anim';
+
+export interface BattlePassReward {
+  level: number;
+  track: 'free' | 'premium';
+  type: BattlePassRewardType;
+  label: string;
+  amount?: number;
+  itemId?: string;
+  rarity: Rarity;
+}
+
+export type BattlePassQuestCategory =
+  | 'daily'
+  | 'weekly'
+  | 'seasonal'
+  | 'secret'
+  | 'record'
+  | 'games';
+
+export type BattlePassQuestMetric =
+  | 'pipes_total'
+  | 'pipes_single'
+  | 'peanuts_total'
+  | 'peanuts_single'
+  | 'crates_total'
+  | 'games_played'
+  | 'classic_score_single'
+  | 'turbo_score_single'
+  | 'new_records'
+  | 'boss_defeats'
+  | 'levels_completed'
+  | 'secret_zero_peanut_run'
+  | 'secret_quick_crash'
+  | 'secret_shield_boss_win'
+  | 'secret_lucky_33';
+
+export interface BattlePassQuestDefinition {
+  id: string;
+  category: BattlePassQuestCategory;
+  title: string;
+  description: string;
+  metric: BattlePassQuestMetric;
+  target: number;
+  rewardXp: number;
+  isSecret?: boolean;
+}
+
+export interface BattlePassClaimRecord {
+  id: string;
+  seasonId: string;
+  seasonNumber: number;
+  level: number;
+  track: 'free' | 'premium';
+  label: string;
+  claimedAtMs: number;
+}
+
+export interface BattlePassSeasonArchive {
+  seasonId: string;
+  seasonNumber: number;
+  seasonName: string;
+  themeColor: string;
+  endedAtMs: number;
+  passXp: number;
+  reachedLevel: number;
+  isPremium: boolean;
+  claimedFreeLevels: number[];
+  claimedPremiumLevels: number[];
+}
+
+export interface BattlePassState {
+  seasonId: string;
+  seasonNumber: number;
+  passXp: number;
+  isPremium: boolean;
+  claimedFreeLevels: number[];
+  claimedPremiumLevels: number[];
+  dailyKey: string;
+  weeklyKey: string;
+  questProgress: Record<string, number>;
+  questClaimedIds: string[];
+  claimHistory: BattlePassClaimRecord[];
+  archives: BattlePassSeasonArchive[];
+}
+
+export interface BattlePassServerSeason {
+  seasonId: string;
+  seasonNumber: number;
+  seasonName: string;
+  themeSubtitle: string;
+  themeColor: string;
+  startedAtMs: number;
+  endsAtMs: number;
+  premiumCost: number;
+}
+
+export interface FriendRecord {
+  uid: string;
+  displayName: string;
+  addedAtMs: number;
 }
 
 export interface GameUser {
@@ -205,6 +374,13 @@ export interface LeaderboardEntry {
   suitId?: string;
   petId?: string;
   nameColorId?: string;
+  frameId?: string;
+  bgId?: string;
+  badgeId?: string;
+  titleId?: string;
+  nameEffectId?: string;
+  playerLevel?: number;
+  playerXp?: number;
   isCreator: boolean;
   hasCustomName?: boolean;
   lastNameChangeMs?: number;
@@ -225,6 +401,13 @@ export interface LeveledLeaderboardEntry {
   suitId?: string;
   petId?: string;
   nameColorId?: string;
+  frameId?: string;
+  bgId?: string;
+  badgeId?: string;
+  titleId?: string;
+  nameEffectId?: string;
+  playerLevel?: number;
+  playerXp?: number;
   isCreator: boolean;
   hasCustomName?: boolean;
   lastNameChangeMs?: number;
@@ -356,7 +539,7 @@ export interface Particle {
   maxLife: number;
   color: string;
   type: 'puff' | 'spark' | 'dust' | 'ring';
-  glyph?: 'note' | 'binary' | 'butterfly' | 'moon' | 'golden_ring';
+  glyph?: 'note' | 'binary' | 'butterfly' | 'moon' | 'golden_ring' | 'bubble' | 'fish' | 'black_eclipse' | 'retro_vhs' | 'lightning_bolt';
 }
 
 export interface FloatingText {

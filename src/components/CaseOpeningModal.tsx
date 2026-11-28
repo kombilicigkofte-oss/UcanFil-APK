@@ -4,6 +4,7 @@ import { RARITY_LABELS } from '../data/cosmetics';
 import { CRATE_TIER_CONFIGS } from '../data/crates';
 import { CosmeticCategory, CosmeticItem, CrateTier, GameMode, Rarity } from '../types/game';
 import { soundEngine } from '../utils/sound';
+import { CartoonCrateVisual } from './CartoonCrateVisual';
 import { CosmeticItemCanvas } from './CosmeticPreviewCanvas';
 
 interface CaseOpeningModalProps {
@@ -179,7 +180,9 @@ export default function CaseOpeningModal({
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800">
           <div className="flex items-center gap-2 min-w-0">
-            {tier === 'mythic' ? (
+            {tier === 'toon_chaos' || tier === 'toon_pet' || tier === 'toon_costume' ? (
+              <CartoonCrateVisual tier={tier} size={28} />
+            ) : tier === 'mythic' ? (
               <Crown className="w-5 h-5 text-rose-400 shrink-0" />
             ) : tier === 'special' ? (
               <Crown className="w-5 h-5 text-amber-300 shrink-0" />
@@ -294,47 +297,52 @@ export default function CaseOpeningModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex flex-col gap-2.5 max-h-[46vh] overflow-y-auto pr-1">
                   {winningItems.map((item, idx) => {
                     const rMeta = RARITY_LABELS[item.rarity];
                     const isEq = equippedIds.includes(item.id);
                     return (
                       <div
                         key={`${item.id}-win-${idx}`}
-                        className={`p-3 rounded-xl border bg-gradient-to-b flex flex-col justify-between gap-2.5 ${RARITY_BG_GLOW[item.rarity]}`}
+                        className={`p-3 rounded-xl border bg-gradient-to-r flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${RARITY_BG_GLOW[item.rarity]}`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="w-12 h-12 rounded-xl bg-slate-900/90 border border-white/60 flex items-center justify-center shrink-0 overflow-hidden">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="relative w-12 h-12 rounded-xl bg-slate-900/90 border border-white/60 flex items-center justify-center shrink-0 overflow-hidden">
                             <CosmeticItemCanvas item={item} size={44} />
+                            <span className="absolute -top-1 -left-1 px-1 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[9px] font-black text-slate-200">
+                              #{idx + 1}
+                            </span>
                           </div>
-                          <span className={`text-[10px] font-bold ${rMeta.textClass}`}>
-                            {rMeta.label}
-                          </span>
-                        </div>
-
-                        <div>
-                          <div className="text-[10px] text-slate-300">
-                            {item.leveledOnly ? 'Seviyeli Özel Kostüm' : CATEGORY_NAMES[item.category]}
-                          </div>
-                          <div className="text-xs font-extrabold text-white leading-snug line-clamp-2">
-                            {item.name}
-                          </div>
-                          {item.dropOnly && (
-                            <div
-                              className={`text-[10px] font-extrabold mt-0.5 ${
-                                item.leveledOnly ? 'text-emerald-300' : 'text-rose-300'
-                              }`}
-                            >
-                              {item.dropRateLabel || "100.000'de 1 Efsane!"}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`text-[10px] font-extrabold ${rMeta.textClass}`}>
+                                {rMeta.label}
+                              </span>
+                              <span className="text-[10px] text-slate-400">•</span>
+                              <span className="text-[10px] text-slate-300">
+                                {item.leveledOnly ? 'Seviyeli Özel Kostüm' : CATEGORY_NAMES[item.category]}
+                              </span>
                             </div>
-                          )}
+                            <div className="text-sm font-extrabold text-white leading-snug truncate">
+                              {item.name}
+                            </div>
+                            {item.dropOnly && (
+                              <div
+                                className={`text-[10px] font-extrabold mt-0.5 ${
+                                  item.leveledOnly ? 'text-emerald-300' : 'text-rose-300'
+                                }`}
+                              >
+                                {item.dropRateLabel || "100.000'de 1 Efsane!"}
+                              </div>
+                            )}
+                          </div>
                         </div>
 
                         <button
                           type="button"
                           onClick={() => handleEquipOne(item)}
                           disabled={isEq || (Boolean(item.leveledOnly) && gameMode !== 'leveled')}
-                          className={`w-full inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          className={`shrink-0 inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                             isEq
                               ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 cursor-default'
                               : item.leveledOnly && gameMode !== 'leveled'
@@ -435,11 +443,17 @@ export default function CaseOpeningModal({
                 ? 'Mitik Kasa açılıyor... 3 eşya birden geliyor!'
                 : tier === 'special'
                   ? 'Özel İmparator Kasası dönüyor... %60 Özel Altın Halka şansı!'
-                  : tier === 'leveled_outfit'
-                    ? 'Seviyeli Kıyafet Kasası dönüyor... Özel Seviyeli kostümler şansı!'
-                    : tier === 'outfit'
-                      ? 'Gizli Kıyafet Kasası dönüyor... 1/5.000+ efsane kıyafet şansı!'
-                      : 'Kutu açılıyor... Şansın bol olsun!'}
+                  : tier === 'toon_pet'
+                    ? 'Çizgi Pet Sandığı açılıyor... Sevimli pet yoldaşı şansı!'
+                    : tier === 'toon_costume'
+                      ? 'Süper Kostüm Sandığı açılıyor... Efsane kostümler seni bekliyor!'
+                      : tier === 'toon_chaos'
+                        ? 'Çılgın Çizgi Kasa dönüyor... Çizgi film koleksiyonu geliyor!'
+                        : tier === 'leveled_outfit'
+                          ? 'Seviyeli Kıyafet Kasası dönüyor... Özel Seviyeli kostümler şansı!'
+                          : tier === 'outfit'
+                            ? 'Gizli Kıyafet Kasası dönüyor... 1/5.000+ efsane kıyafet şansı!'
+                            : 'Kutu açılıyor... Şansın bol olsun!'}
             </div>
           )}
         </div>

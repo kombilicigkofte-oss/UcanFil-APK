@@ -1,0 +1,264 @@
+import React from 'react';
+import {
+  Compass,
+  Crown,
+  Eye,
+  Feather,
+  Gem,
+  Medal,
+  Shield,
+  Sparkles,
+  Star,
+} from 'lucide-react';
+import { PROFILE_ITEM_BY_ID } from '../data/profileCustomization';
+import { BodyType } from '../types/game';
+import { ElephantAvatarCanvas } from './CosmeticPreviewCanvas';
+
+interface ProfileFrameAvatarProps {
+  bodyType: BodyType;
+  skinId?: string;
+  hatId?: string;
+  glassesId?: string;
+  suitId?: string;
+  petId?: string;
+  frameId?: string;
+  size?: number;
+  playerLevel?: number;
+  showLevelBadge?: boolean;
+  className?: string;
+}
+
+const FRAME_RING_STYLE_MAP: Record<
+  string,
+  {
+    conic: string;
+    spinClass: string;
+    glow: string;
+    cornerGem?: 'gold' | 'cyan' | 'rose' | 'emerald' | 'purple';
+  }
+> = {
+  frame_default: {
+    conic: 'linear-gradient(135deg, #475569, #334155)',
+    spinClass: '',
+    glow: 'none',
+  },
+  frame_bp_free_3: {
+    conic: 'linear-gradient(135deg, #d97706, #fde68a, #b45309)',
+    spinClass: '',
+    glow: '0 0 10px rgba(217, 119, 6, 0.35)',
+  },
+  frame_bp_free_27: {
+    conic: 'conic-gradient(from 0deg, #10b981, #facc15, #34d399, #fbbf24, #10b981)',
+    spinClass: 'steam-frame-spin',
+    glow: '0 0 14px rgba(16, 185, 129, 0.48)',
+    cornerGem: 'emerald',
+  },
+  frame_bp_free_43: {
+    conic: 'conic-gradient(from 0deg, #38bdf8, #e0f2fe, #818cf8, #bae6fd, #38bdf8)',
+    spinClass: 'steam-frame-spin',
+    glow: '0 0 15px rgba(56, 189, 248, 0.55)',
+    cornerGem: 'cyan',
+  },
+  frame_bp_prem_1: {
+    conic: 'conic-gradient(from 0deg, #22d3ee, #ec4899, #a855f7, #22d3ee)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 16px rgba(34, 211, 238, 0.58)',
+    cornerGem: 'cyan',
+  },
+  frame_bp_prem_22: {
+    conic: 'conic-gradient(from 0deg, #ffffff, #67e8f9, #e879f9, #a5f3fc, #ffffff)',
+    spinClass: 'steam-frame-spin',
+    glow: '0 0 18px rgba(103, 232, 249, 0.65)',
+    cornerGem: 'purple',
+  },
+  frame_bp_prem_33: {
+    conic: 'conic-gradient(from 0deg, #ef4444, #f97316, #facc15, #dc2626, #fde047, #ef4444)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 18px rgba(249, 115, 22, 0.68)',
+    cornerGem: 'gold',
+  },
+  frame_bp_prem_49: {
+    conic: 'conic-gradient(from 0deg, #facc15, #f43f5e, #38bdf8, #ffffff, #f59e0b, #facc15)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 22px rgba(250, 204, 21, 0.78)',
+    cornerGem: 'gold',
+  },
+  frame_lvl_5: {
+    conic: 'conic-gradient(from 0deg, #f59e0b, #fef08a, #ea580c, #f59e0b)',
+    spinClass: 'steam-frame-spin',
+    glow: '0 0 12px rgba(245, 158, 11, 0.45)',
+    cornerGem: 'gold',
+  },
+  frame_lvl_15: {
+    conic: 'conic-gradient(from 0deg, #06b6d4, #a855f7, #22d3ee, #c084fc, #06b6d4)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 16px rgba(168, 85, 247, 0.6)',
+    cornerGem: 'purple',
+  },
+  frame_lvl_30: {
+    conic: 'conic-gradient(from 0deg, #ef4444, #fde047, #f43f5e, #fb923c, #ef4444)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 20px rgba(239, 68, 68, 0.72)',
+    cornerGem: 'rose',
+  },
+  frame_steam_sakura: {
+    conic: 'conic-gradient(from 0deg, #f472b6, #fff1f2, #fbcfe8, #ec4899, #f472b6)',
+    spinClass: 'steam-frame-spin',
+    glow: '0 0 16px rgba(244, 114, 182, 0.6)',
+    cornerGem: 'rose',
+  },
+  frame_steam_glitch: {
+    conic: 'conic-gradient(from 0deg, #22c55e, #22d3ee, #0f172a, #4ade80, #06b6d4, #22c55e)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 18px rgba(34, 197, 94, 0.62)',
+    cornerGem: 'emerald',
+  },
+  frame_steam_void: {
+    conic: 'conic-gradient(from 0deg, #a855f7, #09090b, #f43f5e, #6b21a8, #a855f7)',
+    spinClass: 'steam-frame-spin-fast',
+    glow: '0 0 20px rgba(168, 85, 247, 0.72)',
+    cornerGem: 'purple',
+  },
+};
+
+export default function ProfileFrameAvatar({
+  bodyType,
+  skinId = 'skin_classic',
+  hatId = 'hat_none',
+  glassesId = 'glasses_none',
+  suitId = 'suit_none',
+  petId = 'pet_none',
+  frameId = 'frame_default',
+  size = 44,
+  playerLevel,
+  showLevelBadge = false,
+  className = '',
+}: ProfileFrameAvatarProps) {
+  const frameStyle = FRAME_RING_STYLE_MAP[frameId] || FRAME_RING_STYLE_MAP.frame_default;
+  const pad = size >= 64 ? 4 : 3;
+  const outerSize = size + pad * 2;
+  const isAnimated = Boolean(PROFILE_ITEM_BY_ID[frameId]?.animated);
+
+  return (
+    <div
+      className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
+      style={{ width: outerSize, height: outerSize }}
+    >
+      {/* Rotating Steam-Style Frame Border */}
+      <div
+        className={`absolute inset-0 rounded-2xl overflow-hidden ${isAnimated ? 'steam-frame-pulse' : ''}`}
+        style={{ boxShadow: frameStyle.glow }}
+      >
+        <div
+          className={`absolute -inset-3 ${frameStyle.spinClass}`}
+          style={{ background: frameStyle.conic }}
+        />
+      </div>
+
+      {/* Inner Dark Bezel + Avatar */}
+      <div
+        className="relative z-10 rounded-xl bg-slate-950 flex items-center justify-center overflow-hidden border border-slate-900"
+        style={{ width: size, height: size }}
+      >
+        <ElephantAvatarCanvas
+          bodyType={bodyType}
+          skinId={skinId}
+          hatId={hatId}
+          glassesId={glassesId}
+          suitId={suitId}
+          petId={petId}
+          size={size}
+          background="dark"
+          scale={1.06}
+        />
+      </div>
+
+      {/* Steam Frame Corner Accent Gem */}
+      {frameStyle.cornerGem && (
+        <span
+          className={`pointer-events-none absolute -top-1 -right-1 z-20 w-3 h-3 rounded-full border border-white/80 shadow-md ${
+            frameStyle.cornerGem === 'gold'
+              ? 'bg-amber-400'
+              : frameStyle.cornerGem === 'cyan'
+                ? 'bg-cyan-400'
+                : frameStyle.cornerGem === 'emerald'
+                  ? 'bg-emerald-400'
+                  : frameStyle.cornerGem === 'rose'
+                    ? 'bg-rose-400'
+                    : 'bg-purple-400'
+          }`}
+        />
+      )}
+
+      {/* Player Account Level Corner Badge */}
+      {showLevelBadge && typeof playerLevel === 'number' && (
+        <span className="absolute -bottom-1.5 -right-1.5 z-20 px-1.5 py-0.5 rounded-md bg-slate-950 border border-amber-400/70 text-[9px] font-black font-mono-num text-amber-300 shadow">
+          {playerLevel}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function ProfileBadgePill({ badgeId }: { badgeId?: string }) {
+  if (!badgeId || badgeId === 'badge_none') return null;
+  const def = PROFILE_ITEM_BY_ID[badgeId];
+  if (!def) return null;
+
+  const IconComp = (() => {
+    switch (def.badgeIcon) {
+      case 'compass':
+        return Compass;
+      case 'star':
+        return Star;
+      case 'feather':
+        return Feather;
+      case 'shield':
+        return Shield;
+      case 'gem':
+        return Gem;
+      case 'medal':
+        return Medal;
+      case 'eye':
+        return Eye;
+      default:
+        return Sparkles;
+    }
+  })();
+
+  return (
+    <span
+      title={def.name}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900/85 border text-[10px] font-bold shrink-0"
+      style={{
+        borderColor: `${def.previewColor}88`,
+        color: def.previewColor,
+      }}
+    >
+      <IconComp className="w-3 h-3 shrink-0" />
+      <span className="hidden sm:inline truncate max-w-[110px]">{def.name.replace(' Rozeti', '')}</span>
+    </span>
+  );
+}
+
+export function ProfileTitlePill({ titleId }: { titleId?: string }) {
+  if (!titleId || titleId === 'title_none') return null;
+  const def = PROFILE_ITEM_BY_ID[titleId];
+  if (!def) return null;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+        def.animated ? 'steam-frame-pulse' : ''
+      }`}
+      style={{
+        borderColor: `${def.previewColor}88`,
+        backgroundColor: 'rgba(15, 23, 42, 0.85)',
+        color: def.previewColor,
+      }}
+    >
+      <Crown className="w-2.5 h-2.5 shrink-0" />
+      <span>{def.name}</span>
+    </span>
+  );
+}

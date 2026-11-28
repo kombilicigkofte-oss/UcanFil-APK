@@ -349,3 +349,76 @@
   animation: levelStarFloat 2.1s ease-in-out infinite;
 }
 
+.nc_bp_free_21 {
+  background-image: linear-gradient(90deg, #34d399, #2dd4bf, #fde047, #10b981);
+  filter: drop-shadow(0 0 7px rgba(52, 211, 153, 0.45));
+}
+.nc_bp_free_41 {
+  background-image: linear-gradient(110deg, #38bdf8, #a855f7, #f472b6, #7dd3fc);
+  filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.52));
+}
+.nc_bp_prem_17 {
+  background-image: linear-gradient(120deg, #facc15, #22d3ee, #f43f5e, #ffffff, #f59e0b);
+  filter: drop-shadow(0 0 11px rgba(250, 204, 21, 0.7));
+}
+
+@keyframes nameGoldShimmer {
+  0%, 100% {
+    text-shadow: 0 0 6px rgba(250, 204, 21, 0.45), 0 0 14px rgba(245, 158, 11, 0.25);
+  }
+  50% {
+    text-shadow: 0 0 11px rgba(254, 240, 138, 0.85), 0 0 22px rgba(250, 204, 21, 0.55);
+  }
+}
+
+@keyframes nameCosmicPulse {
+  0%, 100% {
+    text-shadow: 0 0 8px rgba(34, 211, 238, 0.65), 0 0 16px rgba(236, 72, 153, 0.45);
+  }
+  50% {
+    text-shadow: 0 0 14px rgba(236, 72, 153, 0.9), 0 0 26px rgba(34, 211, 238, 0.75);
+  }
+}
+
+.ne-bp-prem-3 {
+  animation: nameGoldShimmer 2.2s ease-in-out infinite;
+}
+
+.ne-bp-prem-37 {
+  animation: nameCosmicPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes steamFrameSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes steamPulseGlow {
+  0%, 100% { opacity: 0.78; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+
+@keyframes profileBgDrift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.steam-frame-spin {
+  animation: steamFrameSpin 6s linear infinite;
+}
+
+.steam-frame-spin-fast {
+  animation: steamFrameSpin 3.6s linear infinite;
+}
+
+.steam-frame-pulse {
+  animation: steamPulseGlow 2.4s ease-in-out infinite;
+}
+
+.profile-bg-animated {
+  background-size: 200% 200%;
+  animation: profileBgDrift 10s ease-in-out infinite;
+}
+
+

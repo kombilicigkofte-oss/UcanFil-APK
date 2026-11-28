@@ -93,8 +93,9 @@ export function getChapterInfo(rawLevel: number): ChapterInfo {
   const cycle = Math.floor((chapter - 1) / CHAPTER_DEFINITIONS.length);
   const title = cycle === 0 ? def.title : `${def.title} ${cycle + 1}`;
   const shortTitle = cycle === 0 ? `${def.shortTitle} Adası` : `${def.shortTitle} ${chapter}`;
-  // Seviyeli modda kalkan 2. bölümden sonra (3. Bölüm = Sv.11+) açılır
-  const shieldUnlocked = chapter > 2;
+  // Seviyeli modda kalkan 2. bölümden sonra (3. Bölüm = Sv.11+) açılır; Boss bölümlerinde her zaman aktiftir!
+  const isBoss = level % 5 === 0;
+  const shieldUnlocked = chapter > 2 || isBoss;
 
   return {
     chapter,
@@ -115,13 +116,8 @@ export function getLevelConfig(rawLevel: number): LevelConfig {
   const bossKind: BossKind = level % 10 === 0 ? 'boss' : level % 5 === 0 ? 'miniboss' : 'none';
   const isBoss = bossKind !== 'none';
 
-  // Boss stages have a crisp approach run before entering the Boss Arena
-  const targetPipes =
-    bossKind === 'boss'
-      ? Math.min(24, 6 + level)
-      : bossKind === 'miniboss'
-        ? Math.min(26, 6 + level)
-        : Math.min(44, 5 + level * 2);
+  // Boss bölümlerinde doğrudan borusuz Boss Arenası başlar
+  const targetPipes = isBoss ? 0 : Math.min(44, 5 + level * 2);
 
   // Noticeable non-linear difficulty curve: gentle start, steady climb, tense boss peaks
   const progression = Math.pow(level - 1, 0.92);

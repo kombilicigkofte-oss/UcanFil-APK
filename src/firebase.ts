@@ -20,17 +20,32 @@ import firebaseConfig from '../firebase-applet-config.json';
 import {
   BannedIpRecord,
   BannedUidRecord,
+  BattlePassServerSeason,
+  BattlePassState,
   BodyType,
   CrateInventoryState,
   Difficulty,
   EquippedCosmetics,
+  FriendRecord,
   GameMode,
   GameUser,
   LeaderboardEntry,
   LeveledLeaderboardEntry,
+  ProfileCustomizationState,
   SavedCharacterPreset,
   UpgradesState,
 } from './types/game';
+import {
+  BATTLE_PASS_PREMIUM_COST,
+  BATTLE_PASS_SEASON_DAYS,
+  createDefaultServerSeason,
+  createInitialBattlePassState,
+  getSeasonTheme,
+} from './data/battlePass';
+import {
+  DEFAULT_PROFILE_CUSTOMIZATION,
+  DEFAULT_UNLOCKED_PROFILE_IDS,
+} from './data/profileCustomization';
 import {
   isReservedCreatorName,
   sanitizeFallbackName,
@@ -636,7 +651,100 @@ export interface CloudUserProgress {
   bestLeveledCleanFlightSec?: number;
   crateInventory?: CrateInventoryState;
   savedCharacters?: SavedCharacterPreset[];
+  playerXp?: number;
+  totalGamesPlayed?: number;
+  totalPipesPassed?: number;
+  totalBossesDefeated?: number;
+  claimedPlayerLevelRewards?: number[];
+  profileCustomization?: ProfileCustomizationState;
+  unlockedProfileIds?: string[];
+  battlePass?: BattlePassState;
+  friends?: FriendRecord[];
   updatedAtMs?: number;
+}
+
+function sanitizeProfileCustomization(raw: unknown): ProfileCustomizationState {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    frameId: String(r.frameId || DEFAULT_PROFILE_CUSTOMIZATION.frameId).slice(0, 40),
+    bgId: String(r.bgId || DEFAULT_PROFILE_CUSTOMIZATION.bgId).slice(0, 40),
+    badgeId: String(r.badgeId || DEFAULT_PROFILE_CUSTOMIZATION.badgeId).slice(0, 40),
+    titleId: String(r.titleId || DEFAULT_PROFILE_CUSTOMIZATION.titleId).slice(0, 40),
+    nameEffectId: String(r.nameEffectId || DEFAULT_PROFILE_CUSTOMIZATION.nameEffectId).slice(0, 40),
+    scoreEffectId: String(r.scoreEffectId || DEFAULT_PROFILE_CUSTOMIZATION.scoreEffectId).slice(0, 40),
+    entryAnimId: String(r.entryAnimId || DEFAULT_PROFILE_CUSTOMIZATION.entryAnimId).slice(0, 40),
+    winAnimId: String(r.winAnimId || DEFAULT_PROFILE_CUSTOMIZATION.winAnimId).slice(0, 40),
+  };
+}
+
+function sanitizeBattlePassState(raw: unknown): BattlePassState {
+  if (!raw || typeof raw !== 'object') return createInitialBattlePassState(1);
+  const r = raw as Record<string, unknown>;
+  const def = createInitialBattlePassState(Math.max(1, Math.floor(Number(r.seasonNumber) || 1)));
+  const qProg: Record<string, number> = {};
+  if (r.questProgress && typeof r.questProgress === 'object') {
+    Object.entries(r.questProgress as Record<string, unknown>)
+      .slice(0, 60)
+      .forEach(([k, v]) => {
+        qProg[String(k).slice(0, 40)] = Math.max(0, Math.min(999999, Math.floor(Number(v) || 0)));
+      });
+  }
+  return {
+    seasonId: String(r.seasonId || def.seasonId).slice(0, 40),
+    seasonNumber: Math.max(1, Math.min(999, Math.floor(Number(r.seasonNumber) || 1))),
+    passXp: Math.max(0, Math.min(9999999, Math.floor(Number(r.passXp) || 0))),
+    isPremium: Boolean(r.isPremium),
+    claimedFreeLevels: Array.isArray(r.claimedFreeLevels)
+      ? Array.from(new Set(r.claimedFreeLevels.map((n) => Math.floor(Number(n) || 0)).filter((n) => n >= 1 && n <= 50))).slice(0, 50)
+      : [],
+    claimedPremiumLevels: Array.isArray(r.claimedPremiumLevels)
+      ? Array.from(new Set(r.claimedPremiumLevels.map((n) => Math.floor(Number(n) || 0)).filter((n) => n >= 1 && n <= 50))).slice(0, 50)
+      : [],
+    dailyKey: String(r.dailyKey || def.dailyKey).slice(0, 20),
+    weeklyKey: String(r.weeklyKey || def.weeklyKey).slice(0, 20),
+    questProgress: qProg,
+    questClaimedIds: Array.isArray(r.questClaimedIds)
+      ? Array.from(new Set(r.questClaimedIds.map((x) => String(x).slice(0, 40)))).slice(0, 60)
+      : [],
+    claimHistory: Array.isArray(r.claimHistory)
+      ? (r.claimHistory as unknown[]).slice(0, 120).map((item, idx) => {
+          const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+          const seasonNum = Math.max(1, Math.floor(Number(rec.seasonNumber) || 1));
+          const lvl = Math.max(1, Math.min(50, Math.floor(Number(rec.level) || 1)));
+          const trk = rec.track === 'premium' ? 'premium' : 'free';
+          return {
+            id: String(rec.id || `bp_${seasonNum}_${trk}_${lvl}_${idx}`).slice(0, 60),
+            seasonId: String(rec.seasonId || `season_${seasonNum}`).slice(0, 40),
+            seasonNumber: seasonNum,
+            level: lvl,
+            track: trk,
+            label: String(rec.label || '').slice(0, 60),
+            claimedAtMs: Math.max(0, Math.floor(Number(rec.claimedAtMs) || 0)),
+          };
+        })
+      : [],
+    archives: Array.isArray(r.archives)
+      ? (r.archives as unknown[]).slice(0, 24).map((item) => {
+          const arc = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+          return {
+            seasonId: String(arc.seasonId || 'season_1').slice(0, 40),
+            seasonNumber: Math.max(1, Math.floor(Number(arc.seasonNumber) || 1)),
+            seasonName: String(arc.seasonName || 'Sezon').slice(0, 60),
+            themeColor: String(arc.themeColor || '#F59E0B').slice(0, 20),
+            endedAtMs: Math.max(0, Math.floor(Number(arc.endedAtMs) || 0)),
+            passXp: Math.max(0, Math.floor(Number(arc.passXp) || 0)),
+            reachedLevel: Math.max(1, Math.min(50, Math.floor(Number(arc.reachedLevel) || 1))),
+            isPremium: Boolean(arc.isPremium),
+            claimedFreeLevels: Array.isArray(arc.claimedFreeLevels)
+              ? arc.claimedFreeLevels.map((n) => Math.floor(Number(n) || 0)).slice(0, 50)
+              : [],
+            claimedPremiumLevels: Array.isArray(arc.claimedPremiumLevels)
+              ? arc.claimedPremiumLevels.map((n) => Math.floor(Number(n) || 0)).slice(0, 50)
+              : [],
+          };
+        })
+      : [],
+  };
 }
 
 export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProgress | null> {
@@ -691,7 +799,7 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
       bestClassic: Math.max(0, Math.min(999999, Math.floor(Number(data.bestClassic) || 0))),
       bestTurbo: Math.max(0, Math.min(999999, Math.floor(Number(data.bestTurbo) || 0))),
       unlockedNameColors: Array.isArray(data.unlockedNameColors)
-        ? data.unlockedNameColors.slice(0, 60).map((x) => String(x).slice(0, 40))
+        ? data.unlockedNameColors.slice(0, 80).map((x) => String(x).slice(0, 40))
         : ['name_default'],
       equippedNameColor:
         typeof data.equippedNameColor === 'string'
@@ -718,7 +826,7 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
             ? data.equippedNameColor.slice(0, 40)
             : 'name_default',
       unlockedAchievements: Array.isArray(data.unlockedAchievements)
-        ? data.unlockedAchievements.slice(0, 60).map((x) => String(x).slice(0, 40))
+        ? data.unlockedAchievements.slice(0, 80).map((x) => String(x).slice(0, 40))
         : [],
       bestLeveledCleanFlightSec: Math.max(
         0,
@@ -736,6 +844,18 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
         special: Math.max(
           0,
           Math.min(9999, Math.floor(Number(data.crateInventory?.special) || 0))
+        ),
+        toon_chaos: Math.max(
+          0,
+          Math.min(9999, Math.floor(Number(data.crateInventory?.toon_chaos) || 0))
+        ),
+        toon_pet: Math.max(
+          0,
+          Math.min(9999, Math.floor(Number(data.crateInventory?.toon_pet) || 0))
+        ),
+        toon_costume: Math.max(
+          0,
+          Math.min(9999, Math.floor(Number(data.crateInventory?.toon_costume) || 0))
         ),
       },
       savedCharacters: Array.isArray(data.savedCharacters)
@@ -758,6 +878,28 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
               savedAtMs: Math.max(0, Math.floor(Number(r.savedAtMs) || Date.now())),
             };
           })
+        : [],
+      playerXp: Math.max(0, Math.min(9999999, Math.floor(Number(data.playerXp) || 0))),
+      totalGamesPlayed: Math.max(0, Math.min(999999, Math.floor(Number(data.totalGamesPlayed) || 0))),
+      totalPipesPassed: Math.max(0, Math.min(9999999, Math.floor(Number(data.totalPipesPassed) || 0))),
+      totalBossesDefeated: Math.max(0, Math.min(999999, Math.floor(Number(data.totalBossesDefeated) || 0))),
+      claimedPlayerLevelRewards: Array.isArray(data.claimedPlayerLevelRewards)
+        ? Array.from(new Set(data.claimedPlayerLevelRewards.map((n) => Math.floor(Number(n) || 0)).filter((n) => n >= 1))).slice(0, 50)
+        : [],
+      profileCustomization: sanitizeProfileCustomization(data.profileCustomization),
+      unlockedProfileIds: Array.isArray(data.unlockedProfileIds)
+        ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 120)
+        : [...DEFAULT_UNLOCKED_PROFILE_IDS],
+      battlePass: sanitizeBattlePassState(data.battlePass),
+      friends: Array.isArray(data.friends)
+        ? (data.friends as unknown[]).slice(0, 50).map((raw) => {
+            const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+            return {
+              uid: String(f.uid || '').slice(0, 128),
+              displayName: String(f.displayName || 'Oyuncu').slice(0, 30),
+              addedAtMs: Math.max(0, Math.floor(Number(f.addedAtMs) || Date.now())),
+            };
+          }).filter((f) => f.uid.length > 0)
         : [],
       updatedAtMs,
     };
@@ -783,7 +925,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
         .map((id) => String(id || '').trim().slice(0, 40))
         .filter((id) => id.length > 0)
     )
-  ).slice(0, 400);
+  ).slice(0, 600);
   const safeProgress: Record<string, number> = {};
   if (progress.dailyQuestsProgress) {
     Object.entries(progress.dailyQuestsProgress)
@@ -800,7 +942,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       'name_default',
       ...(progress.unlockedNameColors || []).map((id) => String(id).slice(0, 40)),
     ])
-  ).slice(0, 60);
+  ).slice(0, 80);
   const safeEquippedNameColor = (progress.equippedNameColor || 'name_default').slice(0, 40);
   const safeLeveledEquipped = progress.leveledEquipped || progress.equipped;
   const safeLeveledNameColor = (
@@ -810,13 +952,30 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
   ).slice(0, 40);
   const safeUnlockedAchievements = Array.from(
     new Set((progress.unlockedAchievements || []).map((id) => String(id).slice(0, 40)))
-  ).slice(0, 60);
+  ).slice(0, 80);
 
   const safeNum = (val: unknown, min: number, max: number) => {
     const n = Number(val);
     if (!Number.isFinite(n)) return min;
     return Math.max(min, Math.min(max, Math.floor(n)));
   };
+
+  const safeProfileCustom = sanitizeProfileCustomization(progress.profileCustomization);
+  const safeUnlockedProfileIds = Array.from(
+    new Set([
+      ...DEFAULT_UNLOCKED_PROFILE_IDS,
+      ...(progress.unlockedProfileIds || []).map((id) => String(id).slice(0, 40)),
+    ])
+  ).slice(0, 120);
+  const safeBattlePass = sanitizeBattlePassState(progress.battlePass);
+  const safeFriends = (progress.friends || [])
+    .slice(0, 50)
+    .filter((f) => f && f.uid)
+    .map((f) => ({
+      uid: String(f.uid).slice(0, 128),
+      displayName: String(f.displayName || 'Oyuncu').slice(0, 30),
+      addedAtMs: safeNum(f.addedAtMs || Date.now(), 0, 9999999999999),
+    }));
 
   try {
     await setDoc(doc(db, 'users', uid), {
@@ -875,6 +1034,9 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
         outfit: safeNum(progress.crateInventory?.outfit, 0, 9999),
         leveled_outfit: safeNum(progress.crateInventory?.leveled_outfit, 0, 9999),
         special: safeNum(progress.crateInventory?.special, 0, 9999),
+        toon_chaos: safeNum(progress.crateInventory?.toon_chaos, 0, 9999),
+        toon_pet: safeNum(progress.crateInventory?.toon_pet, 0, 9999),
+        toon_costume: safeNum(progress.crateInventory?.toon_costume, 0, 9999),
       },
       ...(Array.isArray(progress.savedCharacters)
         ? {
@@ -895,6 +1057,17 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
             })),
           }
         : {}),
+      playerXp: safeNum(progress.playerXp ?? 0, 0, 9999999),
+      totalGamesPlayed: safeNum(progress.totalGamesPlayed ?? 0, 0, 999999),
+      totalPipesPassed: safeNum(progress.totalPipesPassed ?? 0, 0, 9999999),
+      totalBossesDefeated: safeNum(progress.totalBossesDefeated ?? 0, 0, 999999),
+      claimedPlayerLevelRewards: Array.from(
+        new Set((progress.claimedPlayerLevelRewards || []).map((n) => safeNum(n, 1, 200)))
+      ).slice(0, 50),
+      profileCustomization: safeProfileCustom,
+      unlockedProfileIds: safeUnlockedProfileIds,
+      battlePass: safeBattlePass,
+      friends: safeFriends,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -943,6 +1116,107 @@ export function saveCloudUserProgress(
   });
 }
 
+export async function syncBattlePassServerSeason(): Promise<{
+  season: BattlePassServerSeason;
+  serverOffsetMs: number;
+}> {
+  const ref = doc(db, 'seasons', 'current');
+  try {
+    let snap = await getDocFromServer(ref).catch(() => getDoc(ref));
+    if (!snap.exists()) {
+      const def = createDefaultServerSeason(Date.now());
+      await setDoc(ref, {
+        ...def,
+        serverNow: serverTimestamp(),
+      }).catch(() => {});
+      snap = await getDocFromServer(ref).catch(() => snap);
+    }
+
+    if (snap.exists()) {
+      const d = snap.data();
+      const serverTs = d.serverNow instanceof Timestamp ? d.serverNow.toMillis() : Date.now();
+      const serverOffsetMs = serverTs - Date.now();
+      let seasonNumber = Math.max(1, Math.floor(Number(d.seasonNumber) || 1));
+      let startedAtMs = Math.max(1, Math.floor(Number(d.startedAtMs) || serverTs));
+      let endsAtMs = Math.max(
+        startedAtMs + 60000,
+        Math.floor(Number(d.endsAtMs) || serverTs + BATTLE_PASS_SEASON_DAYS * 86400000)
+      );
+      const premiumCost = Math.max(
+        BATTLE_PASS_PREMIUM_COST,
+        Math.floor(Number(d.premiumCost) || BATTLE_PASS_PREMIUM_COST)
+      );
+
+      // Server-time 30-day automatic season rollover
+      if (serverTs >= endsAtMs) {
+        const nextNum = seasonNumber + 1;
+        const theme = getSeasonTheme(nextNum);
+        startedAtMs = serverTs;
+        endsAtMs = serverTs + BATTLE_PASS_SEASON_DAYS * 86400000;
+        const nextSeason: BattlePassServerSeason = {
+          seasonId: `season_${nextNum}`,
+          seasonNumber: nextNum,
+          seasonName: theme.seasonName,
+          themeSubtitle: theme.themeSubtitle,
+          themeColor: theme.themeColor,
+          startedAtMs,
+          endsAtMs,
+          premiumCost,
+        };
+        await setDoc(ref, {
+          ...nextSeason,
+          serverNow: serverTimestamp(),
+        }).catch(() => {});
+        return { season: nextSeason, serverOffsetMs };
+      }
+
+      const theme = getSeasonTheme(seasonNumber);
+      return {
+        season: {
+          seasonId: String(d.seasonId || `season_${seasonNumber}`),
+          seasonNumber,
+          seasonName: String(d.seasonName || theme.seasonName),
+          themeSubtitle: String(d.themeSubtitle || theme.themeSubtitle),
+          themeColor: String(d.themeColor || theme.themeColor),
+          startedAtMs,
+          endsAtMs,
+          premiumCost,
+        },
+        serverOffsetMs,
+      };
+    }
+  } catch {
+    // Fallback cleanly if offline
+  }
+  return {
+    season: createDefaultServerSeason(Date.now()),
+    serverOffsetMs: 0,
+  };
+}
+
+export async function advanceServerSeasonForTest(
+  currentSeasonNumber: number
+): Promise<BattlePassServerSeason> {
+  const nextNum = Math.max(1, currentSeasonNumber) + 1;
+  const nowMs = Date.now();
+  const theme = getSeasonTheme(nextNum);
+  const nextSeason: BattlePassServerSeason = {
+    seasonId: `season_${nextNum}`,
+    seasonNumber: nextNum,
+    seasonName: theme.seasonName,
+    themeSubtitle: theme.themeSubtitle,
+    themeColor: theme.themeColor,
+    startedAtMs: nowMs,
+    endsAtMs: nowMs + BATTLE_PASS_SEASON_DAYS * 86400000,
+    premiumCost: BATTLE_PASS_PREMIUM_COST,
+  };
+  await setDoc(doc(db, 'seasons', 'current'), {
+    ...nextSeason,
+    serverNow: serverTimestamp(),
+  }).catch(() => {});
+  return nextSeason;
+}
+
 export async function fetchSelfLeaderboardEntry(uid: string): Promise<LeaderboardEntry | null> {
   const path = `leaderboard/${uid}`;
   try {
@@ -965,6 +1239,13 @@ export async function fetchSelfLeaderboardEntry(uid: string): Promise<Leaderboar
       suitId: typeof data.suitId === 'string' ? data.suitId : undefined,
       petId: typeof data.petId === 'string' ? data.petId : undefined,
       nameColorId: typeof data.nameColorId === 'string' ? data.nameColorId : undefined,
+      frameId: typeof data.frameId === 'string' ? data.frameId : undefined,
+      bgId: typeof data.bgId === 'string' ? data.bgId : undefined,
+      badgeId: typeof data.badgeId === 'string' ? data.badgeId : undefined,
+      titleId: typeof data.titleId === 'string' ? data.titleId : undefined,
+      nameEffectId: typeof data.nameEffectId === 'string' ? data.nameEffectId : undefined,
+      playerLevel: typeof data.playerLevel === 'number' ? data.playerLevel : undefined,
+      playerXp: typeof data.playerXp === 'number' ? data.playerXp : undefined,
       isCreator: Boolean(data.isCreator),
       hasCustomName: Boolean(data.hasCustomName),
       lastNameChangeMs: lastChange,
@@ -983,6 +1264,9 @@ export async function submitLeaderboardScore(params: {
   bodyType: BodyType;
   equipped: EquippedCosmetics;
   nameColorId?: string;
+  profileCustomization?: ProfileCustomizationState;
+  playerLevel?: number;
+  playerXp?: number;
   customDisplayName?: string;
   forceWrite?: boolean;
   syncOutfitOnly?: boolean;
@@ -999,14 +1283,23 @@ export async function submitLeaderboardScore(params: {
     bodyType,
     equipped,
     nameColorId,
+    profileCustomization,
+    playerLevel,
+    playerXp,
     customDisplayName,
     forceWrite,
     syncOutfitOnly,
   } = params;
   const safeNameColorId = (nameColorId || 'name_default').slice(0, 40);
-  if (user.isGuest) {
-    return { renamed: false, displayName: user.displayName, hasCustomName: false };
-  }
+  const publicExtras = {
+    frameId: (profileCustomization?.frameId || 'frame_default').slice(0, 40),
+    bgId: (profileCustomization?.bgId || 'bg_default').slice(0, 40),
+    badgeId: (profileCustomization?.badgeId || 'badge_none').slice(0, 40),
+    titleId: (profileCustomization?.titleId || 'title_none').slice(0, 40),
+    nameEffectId: (profileCustomization?.nameEffectId || 'ne_none').slice(0, 40),
+    playerLevel: Math.max(1, Math.min(200, Math.floor(playerLevel || 1))),
+    playerXp: Math.max(0, Math.min(9999999, Math.floor(playerXp || 0))),
+  };
 
   const path = `leaderboard/${user.uid}`;
   const creatorFlag = isUserCreator(user);
@@ -1072,20 +1365,20 @@ export async function submitLeaderboardScore(params: {
           suitId: (equipped.suit || 'suit_none').slice(0, 40),
           petId: (equipped.pet || 'pet_none').slice(0, 40),
           nameColorId: safeNameColorId,
+          ...publicExtras,
           isCreator: creatorFlag,
           hasCustomName: true,
           lastNameChangeAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
 
-        // Also update account's displayName, leveled leaderboard, & session
-        if (user.accountId) {
+        if (user.accountId && !user.isGuest) {
           updateDoc(doc(db, 'accounts', user.accountId), {
             displayName: safeCandidateName,
             updatedAt: serverTimestamp(),
           }).catch(() => {});
-          persistSession({ ...user, displayName: safeCandidateName });
         }
+        persistSession({ ...user, displayName: safeCandidateName });
         updateDoc(doc(db, 'leveled_leaderboard', user.uid), {
           displayName: safeCandidateName,
           hasCustomName: true,
@@ -1116,6 +1409,7 @@ export async function submitLeaderboardScore(params: {
           suitId: (equipped.suit || 'suit_none').slice(0, 40),
           petId: (equipped.pet || 'pet_none').slice(0, 40),
           nameColorId: safeNameColorId,
+          ...publicExtras,
           isCreator: creatorFlag,
           hasCustomName: hadCustomName,
           lastNameChangeAt: hasValidTs ? existingData.lastNameChangeAt : serverTimestamp(),
@@ -1131,7 +1425,6 @@ export async function submitLeaderboardScore(params: {
       };
     }
 
-    // First-time document creation
     const isManualRename = customDisplayName !== undefined;
     await setDoc(ref, {
       uid: user.uid,
@@ -1145,6 +1438,7 @@ export async function submitLeaderboardScore(params: {
       suitId: (equipped.suit || 'suit_none').slice(0, 40),
       petId: (equipped.pet || 'pet_none').slice(0, 40),
       nameColorId: safeNameColorId,
+      ...publicExtras,
       isCreator: creatorFlag,
       hasCustomName: isManualRename,
       lastNameChangeAt: serverTimestamp(),
@@ -1434,6 +1728,13 @@ export function subscribeLeaderboard(
           suitId: typeof data.suitId === 'string' ? data.suitId : undefined,
           petId: typeof data.petId === 'string' ? data.petId : undefined,
           nameColorId: typeof data.nameColorId === 'string' ? data.nameColorId : undefined,
+          frameId: typeof data.frameId === 'string' ? data.frameId : undefined,
+          bgId: typeof data.bgId === 'string' ? data.bgId : undefined,
+          badgeId: typeof data.badgeId === 'string' ? data.badgeId : undefined,
+          titleId: typeof data.titleId === 'string' ? data.titleId : undefined,
+          nameEffectId: typeof data.nameEffectId === 'string' ? data.nameEffectId : undefined,
+          playerLevel: typeof data.playerLevel === 'number' ? data.playerLevel : undefined,
+          playerXp: typeof data.playerXp === 'number' ? data.playerXp : undefined,
           isCreator: Boolean(data.isCreator),
           hasCustomName: Boolean(data.hasCustomName),
           lastNameChangeMs: lastChange,
@@ -1480,6 +1781,13 @@ export async function fetchSelfLeveledLeaderboardEntry(
       suitId: typeof data.suitId === 'string' ? data.suitId : undefined,
       petId: typeof data.petId === 'string' ? data.petId : undefined,
       nameColorId: typeof data.nameColorId === 'string' ? data.nameColorId : undefined,
+      frameId: typeof data.frameId === 'string' ? data.frameId : undefined,
+      bgId: typeof data.bgId === 'string' ? data.bgId : undefined,
+      badgeId: typeof data.badgeId === 'string' ? data.badgeId : undefined,
+      titleId: typeof data.titleId === 'string' ? data.titleId : undefined,
+      nameEffectId: typeof data.nameEffectId === 'string' ? data.nameEffectId : undefined,
+      playerLevel: typeof data.playerLevel === 'number' ? data.playerLevel : undefined,
+      playerXp: typeof data.playerXp === 'number' ? data.playerXp : undefined,
       isCreator: Boolean(data.isCreator),
       hasCustomName: Boolean(data.hasCustomName),
       lastNameChangeMs: lastChange,
@@ -1500,6 +1808,9 @@ export async function submitLeveledLeaderboardScore(params: {
   bodyType: BodyType;
   equipped: EquippedCosmetics;
   nameColorId?: string;
+  profileCustomization?: ProfileCustomizationState;
+  playerLevel?: number;
+  playerXp?: number;
   customDisplayName?: string;
   forceWrite?: boolean;
   syncOutfitOnly?: boolean;
@@ -1513,15 +1824,26 @@ export async function submitLeveledLeaderboardScore(params: {
     bodyType,
     equipped,
     nameColorId,
+    profileCustomization,
+    playerLevel,
+    playerXp,
     customDisplayName,
     forceWrite,
     syncOutfitOnly,
   } = params;
-  if (user.isGuest) return;
 
   const path = `leveled_leaderboard/${user.uid}`;
   const creatorFlag = isUserCreator(user);
   const safeNameColorId = (nameColorId || 'name_default').slice(0, 40);
+  const publicExtras = {
+    frameId: (profileCustomization?.frameId || 'frame_default').slice(0, 40),
+    bgId: (profileCustomization?.bgId || 'bg_default').slice(0, 40),
+    badgeId: (profileCustomization?.badgeId || 'badge_none').slice(0, 40),
+    titleId: (profileCustomization?.titleId || 'title_none').slice(0, 40),
+    nameEffectId: (profileCustomization?.nameEffectId || 'ne_none').slice(0, 40),
+    playerLevel: Math.max(1, Math.min(200, Math.floor(playerLevel || 1))),
+    playerXp: Math.max(0, Math.min(9999999, Math.floor(playerXp || 0))),
+  };
   const candidateName = (
     customDisplayName ||
     user.displayName ||
@@ -1573,6 +1895,7 @@ export async function submitLeveledLeaderboardScore(params: {
           suitId: (equipped.suit || 'suit_none').slice(0, 40),
           petId: (equipped.pet || 'pet_none').slice(0, 40),
           nameColorId: safeNameColorId,
+          ...publicExtras,
           isCreator: creatorFlag,
           hasCustomName: hadCustomName,
           lastNameChangeAt: hasValidTs ? existingData.lastNameChangeAt : serverTimestamp(),
@@ -1596,6 +1919,7 @@ export async function submitLeveledLeaderboardScore(params: {
       suitId: (equipped.suit || 'suit_none').slice(0, 40),
       petId: (equipped.pet || 'pet_none').slice(0, 40),
       nameColorId: safeNameColorId,
+      ...publicExtras,
       isCreator: creatorFlag,
       hasCustomName: false,
       lastNameChangeAt: serverTimestamp(),
@@ -1696,6 +2020,13 @@ export function subscribeLeveledLeaderboard(
           suitId: typeof data.suitId === 'string' ? data.suitId : undefined,
           petId: typeof data.petId === 'string' ? data.petId : undefined,
           nameColorId: typeof data.nameColorId === 'string' ? data.nameColorId : undefined,
+          frameId: typeof data.frameId === 'string' ? data.frameId : undefined,
+          bgId: typeof data.bgId === 'string' ? data.bgId : undefined,
+          badgeId: typeof data.badgeId === 'string' ? data.badgeId : undefined,
+          titleId: typeof data.titleId === 'string' ? data.titleId : undefined,
+          nameEffectId: typeof data.nameEffectId === 'string' ? data.nameEffectId : undefined,
+          playerLevel: typeof data.playerLevel === 'number' ? data.playerLevel : undefined,
+          playerXp: typeof data.playerXp === 'number' ? data.playerXp : undefined,
           isCreator: Boolean(data.isCreator),
           hasCustomName: Boolean(data.hasCustomName),
           lastNameChangeMs: lastChange,

@@ -13,6 +13,8 @@ interface CreatorPanelModalProps {
   onGrantAllItems: () => void;
   onGrantSecretTuxedo: () => void;
   onGrantSpecialCollection?: () => void;
+  onGrantBlackCollection?: () => void;
+  onTestGuestPrompt?: () => void;
   onGrantAllSuits: () => void;
   onGrantAllLeveledSuits?: () => void;
   onGrantOutfitCrates: (amount: number) => void;
@@ -34,6 +36,17 @@ interface CreatorPanelModalProps {
   onUnbanUid: (uid: string) => Promise<void>;
   biomeOverrideId?: string | null;
   onChangeBiomeOverride?: (biomeId: string | null) => void;
+  // Battle Pass, Profil, Başarım ve Arkadaşlık Test Kontrolleri
+  onAddPassXp?: (amount: number) => void;
+  onJumpPassLevels?: (levels: number) => void;
+  onTogglePremiumPass?: () => void;
+  isPremiumPassActive?: boolean;
+  onAddPlayerXp?: (amount: number) => void;
+  onUnlockAllProfileItems?: () => void;
+  onUnlockAllSecretAchievements?: () => void;
+  onPreviewFx?: (fxType: 'score' | 'entry' | 'win') => void;
+  onAdvanceSeasonTest?: () => Promise<void> | void;
+  onAddTestFriend?: () => void;
 }
 
 export default function CreatorPanelModal({
@@ -46,6 +59,8 @@ export default function CreatorPanelModal({
   onGrantAllItems,
   onGrantSecretTuxedo,
   onGrantSpecialCollection,
+  onGrantBlackCollection,
+  onTestGuestPrompt,
   onGrantAllSuits,
   onGrantAllLeveledSuits,
   onGrantOutfitCrates,
@@ -67,6 +82,16 @@ export default function CreatorPanelModal({
   onUnbanUid,
   biomeOverrideId = null,
   onChangeBiomeOverride,
+  onAddPassXp,
+  onJumpPassLevels,
+  onTogglePremiumPass,
+  isPremiumPassActive = false,
+  onAddPlayerXp,
+  onUnlockAllProfileItems,
+  onUnlockAllSecretAchievements,
+  onPreviewFx,
+  onAdvanceSeasonTest,
+  onAddTestFriend,
 }: CreatorPanelModalProps) {
   const [customScoreInput, setCustomScoreInput] = useState<string>('999');
   const [customLevelInput, setCustomLevelInput] = useState<string>('10');
@@ -265,6 +290,44 @@ export default function CreatorPanelModal({
                 </button>
               )}
 
+              {onGrantBlackCollection && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGrantBlackCollection();
+                    setStatusNote('Efsanevi Siyah Koleksiyon (6 parça) açıldı ve kuşanıldı!');
+                  }}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-slate-950 via-purple-950/70 to-slate-900 hover:from-purple-950/80 hover:to-slate-900 border border-purple-400/80 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <Crown className="w-5 h-5 text-purple-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-purple-200">Siyah Koleksiyonu Ver & Giy</div>
+                    <div className="text-xs text-purple-100/80">
+                      6 parçalık Efsanevi Siyah Koleksiyonu açar ve karakterine giydirir
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {onTestGuestPrompt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onTestGuestPrompt();
+                  }}
+                  className="p-3.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/70 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <Sparkles className="w-5 h-5 text-sky-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-sky-200">Misafir İsim & Sıralama Testi</div>
+                    <div className="text-xs text-sky-100/80">
+                      İlk girişteki Misafir İsim Seçme ekranını açıp test et
+                    </div>
+                  </div>
+                </button>
+              )}
+
               {onGrantSpecialCrates && (
                 <button
                   type="button"
@@ -386,6 +449,174 @@ export default function CreatorPanelModal({
                   </div>
                 </div>
               </button>
+            </div>
+          </div>
+
+          {/* Battle Pass, Profil & Sistem Testleri */}
+          <div>
+            <h3 className="text-xs font-bold text-amber-300 mb-2.5">
+              Battle Pass, Profil, Başarım & Sezon Testleri
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {onAddPassXp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddPassXp(500);
+                    setStatusNote('Battle Pass için +500 Pass XP eklendi!');
+                  }}
+                  className="p-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-amber-200">+500 Battle Pass XP</div>
+                  <div className="text-[11px] text-amber-100/80">Pass ilerlemesini hızlı test et</div>
+                </button>
+              )}
+
+              {onJumpPassLevels && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onJumpPassLevels(5);
+                    setStatusNote('Battle Pass +5 seviye ileri atlatıldı!');
+                  }}
+                  className="p-3 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-orange-200">Battle Pass +5 Seviye Atla</div>
+                  <div className="text-[11px] text-orange-100/80">Ödül yolunu anında 5 kademe aç</div>
+                </button>
+              )}
+
+              {onTogglePremiumPass && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTogglePremiumPass();
+                    setStatusNote(
+                      isPremiumPassActive
+                        ? 'Premium Pass test amaçlı kapatıldı.'
+                        : 'Premium Pass test amaçlı ücretsiz açıldı!'
+                    );
+                  }}
+                  className={`p-3 rounded-xl border text-left cursor-pointer ${
+                    isPremiumPassActive
+                      ? 'bg-emerald-500/20 border-emerald-400/70'
+                      : 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/60'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-white">
+                    Premium Pass: {isPremiumPassActive ? 'AÇIK (Kapat)' : 'KAPALI (Ücretsiz Aç)'}
+                  </div>
+                  <div className="text-[11px] text-slate-300">5.000F harcamadan Premium yolu test et</div>
+                </button>
+              )}
+
+              {onAddPlayerXp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddPlayerXp(1000);
+                    setStatusNote('+1.000 Oyuncu XP eklendi! Profilinden seviye ödüllerini kontrol et.');
+                  }}
+                  className="p-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-sky-200">+1.000 Oyuncu XP Ekle</div>
+                  <div className="text-[11px] text-sky-100/80">Oyuncu seviyesi & milestone ödüllerini test et</div>
+                </button>
+              )}
+
+              {onUnlockAllProfileItems && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUnlockAllProfileItems();
+                    setStatusNote('Tüm Steam çerçeveler, arka planlar, rozetler, unvanlar ve efektler açıldı!');
+                  }}
+                  className="p-3 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-purple-200">Tüm Profil Çerçeve & Arka Planlarını Aç</div>
+                  <div className="text-[11px] text-purple-100/80">Steam çerçeveler, unvanlar, skor/giriş/zafer efektleri</div>
+                </button>
+              )}
+
+              {onUnlockAllSecretAchievements && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUnlockAllSecretAchievements();
+                    setStatusNote('Tüm gizli başarımlar (???) açıldı ve ödülleri verildi!');
+                  }}
+                  className="p-3 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-indigo-200">Tüm Gizli Başarımları Aç (???)</div>
+                  <div className="text-[11px] text-indigo-100/80">Gizli başarım ödüllerini ve gizli arka planı aç</div>
+                </button>
+              )}
+
+              {onPreviewFx && (
+                <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 flex flex-col gap-1.5">
+                  <div className="text-xs font-extrabold text-white">Efekt Önizleme (Canlı Sahne)</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPreviewFx('entry');
+                        setStatusNote('Seçili Giriş Animasyonu sahnede tetiklendi!');
+                      }}
+                      className="py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/50 text-[11px] font-bold text-cyan-200 cursor-pointer"
+                    >
+                      Giriş
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPreviewFx('score');
+                        setStatusNote('Seçili Skor Efekti sahnede tetiklendi!');
+                      }}
+                      className="py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-[11px] font-bold text-amber-200 cursor-pointer"
+                    >
+                      Skor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPreviewFx('win');
+                        setStatusNote('Seçili Kazanma Efekti sahnede tetiklendi!');
+                      }}
+                      className="py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-[11px] font-bold text-emerald-200 cursor-pointer"
+                    >
+                      Zafer
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {onAdvanceSeasonTest && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onAdvanceSeasonTest();
+                    setStatusNote('Yeni sezona geçildi! Eski sezon ilerlemen Arşiv sekmesine kaydedildi.');
+                  }}
+                  className="p-3 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-teal-200">Sonraki Sezona Geç (Arşiv Testi)</div>
+                  <div className="text-[11px] text-teal-100/80">Mevcut sezonu arşive taşıyıp yeni 30 günlük sezon başlatır</div>
+                </button>
+              )}
+
+              {onAddTestFriend && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddTestFriend();
+                    setStatusNote('Sıralamadan örnek bir arkadaş listene eklendi!');
+                  }}
+                  className="p-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-400/50 text-left cursor-pointer sm:col-span-2"
+                >
+                  <div className="text-xs font-extrabold text-sky-200">Hızlı Test Arkadaşı Ekle</div>
+                  <div className="text-[11px] text-sky-100/80">Sıralamadaki bir oyuncuyu tek tıkla Arkadaşlar sekmesine ekler</div>
+                </button>
+              )}
             </div>
           </div>
 

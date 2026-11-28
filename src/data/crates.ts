@@ -9,13 +9,14 @@ export interface CrateTierConfig {
   description: string;
   badgeText?: string;
   leveledOnly?: boolean;
+  isCartoon?: boolean;
 }
 
 export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
   standard: {
     id: 'standard',
     name: 'Sürpriz Kutu',
-    unitCost: 5,
+    unitCost: 18,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 5,
     description: 'Rulet çarkıyla rastgele 1 kozmetik çıkarır (%5 Mitik şansı!).',
@@ -23,15 +24,48 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
   epic: {
     id: 'epic',
     name: 'Efsanevi Kutu',
-    unitCost: 12,
+    unitCost: 45,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 5,
     description: 'Destansı, Efsanevi ve %18 Mitik şanslı özel kutu.',
   },
+  toon_chaos: {
+    id: 'toon_chaos',
+    name: 'Çılgın Çizgi Kasa',
+    unitCost: 165,
+    dropsPerOpen: 1,
+    duplicateRefundPerSlot: 25,
+    isCartoon: true,
+    badgeText: 'Çizgi Film Serisi!',
+    description:
+      'Çizgi film evreninden havalı yeni şapkalar, gözlükler, izler ve süper kostümler çıkarır (%28 Mitik!).',
+  },
+  toon_pet: {
+    id: 'toon_pet',
+    name: 'Çizgi Pet Sandığı',
+    unitCost: 260,
+    dropsPerOpen: 1,
+    duplicateRefundPerSlot: 40,
+    isCartoon: true,
+    badgeText: '%85 Pet Garantisi!',
+    description:
+      'Açılmamış evcil hayvanın varsa %85 olasılıkla yeni animasyonlu bir Pet düşürür!',
+  },
+  toon_costume: {
+    id: 'toon_costume',
+    name: 'Süper Kostüm Sandığı',
+    unitCost: 290,
+    dropsPerOpen: 1,
+    duplicateRefundPerSlot: 50,
+    isCartoon: true,
+    badgeText: 'Süper Kostüm Havuzu!',
+    description:
+      'Özel çizgi film kostümleri + mağaza kostümleri ve ekstra gizli kıyafet şansı sunar!',
+  },
   outfit: {
     id: 'outfit',
     name: 'Gizli Kıyafet Kasası',
-    unitCost: 50,
+    unitCost: 140,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 20,
     badgeText: 'Aşırı Nadir (1/5.000+)',
@@ -41,7 +75,7 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
   leveled_outfit: {
     id: 'leveled_outfit',
     name: 'Seviyeli Kıyafet Kasası',
-    unitCost: 35,
+    unitCost: 110,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 20,
     leveledOnly: true,
@@ -49,30 +83,33 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     description:
       'Sadece Seviyeli moda özel 5 kostüm (Surypap, Bass, Swamp, Frind, Filyman) düşürebilir! Seviye & Başarım ödülü olarak da kazanılır.',
   },
-  mythic: {
-    id: 'mythic',
-    name: 'Mitik Kasa',
-    unitCost: 500,
-    dropsPerOpen: 3,
-    duplicateRefundPerSlot: 100,
-    badgeText: "3'lü + Garantili Mitik",
-    description: 'Tek açılışta 3 eşya + en az 1 garantili Mitik kozmetik çıkarır!',
-  },
   special: {
     id: 'special',
     name: 'Özel İmparator Kasası',
-    unitCost: 120,
+    unitCost: 320,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 60,
     badgeText: 'Özel Koleksiyon (%60)',
     description:
       'Özel Altın Halka Koleksiyonu (%60 şans) veya garantili Mitik/Efsanevi kozmetik düşürür!',
   },
+  mythic: {
+    id: 'mythic',
+    name: 'Mitik Kasa',
+    unitCost: 1100,
+    dropsPerOpen: 3,
+    duplicateRefundPerSlot: 100,
+    badgeText: "3'lü + Garantili Mitik",
+    description: 'Tek açılışta 3 eşya + en az 1 garantili Mitik kozmetik çıkarır!',
+  },
 };
 
 export const CRATE_TIER_ORDER: CrateTier[] = [
   'standard',
   'epic',
+  'toon_chaos',
+  'toon_pet',
+  'toon_costume',
   'outfit',
   'leveled_outfit',
   'special',
@@ -86,12 +123,18 @@ export const DEFAULT_CRATE_INVENTORY: CrateInventoryState = {
   outfit: 0,
   leveled_outfit: 0,
   special: 0,
+  toon_chaos: 0,
+  toon_pet: 0,
+  toon_costume: 0,
 };
 
 export function getTotalCrateCount(inventory: CrateInventoryState): number {
   return (
     (inventory.standard || 0) +
     (inventory.epic || 0) +
+    (inventory.toon_chaos || 0) +
+    (inventory.toon_pet || 0) +
+    (inventory.toon_costume || 0) +
     (inventory.outfit || 0) +
     (inventory.leveled_outfit || 0) +
     (inventory.special || 0) +

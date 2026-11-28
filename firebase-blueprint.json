@@ -16,6 +16,13 @@
         "suitId": { "type": "string", "maxLength": 40 },
         "petId": { "type": "string", "maxLength": 40 },
         "nameColorId": { "type": "string", "maxLength": 40 },
+        "frameId": { "type": "string", "maxLength": 40 },
+        "bgId": { "type": "string", "maxLength": 40 },
+        "badgeId": { "type": "string", "maxLength": 40 },
+        "titleId": { "type": "string", "maxLength": 40 },
+        "nameEffectId": { "type": "string", "maxLength": 40 },
+        "playerLevel": { "type": "number" },
+        "playerXp": { "type": "number" },
         "isCreator": { "type": "boolean" },
         "hasCustomName": { "type": "boolean" },
         "lastNameChangeAt": { "type": "string", "format": "date-time" },
@@ -41,6 +48,13 @@
         "suitId": { "type": "string", "maxLength": 40 },
         "petId": { "type": "string", "maxLength": 40 },
         "nameColorId": { "type": "string", "maxLength": 40 },
+        "frameId": { "type": "string", "maxLength": 40 },
+        "bgId": { "type": "string", "maxLength": 40 },
+        "badgeId": { "type": "string", "maxLength": 40 },
+        "titleId": { "type": "string", "maxLength": 40 },
+        "nameEffectId": { "type": "string", "maxLength": 40 },
+        "playerLevel": { "type": "number" },
+        "playerXp": { "type": "number" },
         "isCreator": { "type": "boolean" },
         "hasCustomName": { "type": "boolean" },
         "lastNameChangeAt": { "type": "string", "format": "date-time" },
@@ -50,13 +64,13 @@
     },
     "UserProgress": {
       "title": "UserProgress",
-      "description": "Private player progression storing peanut currency, unlocked cosmetics, upgrades, and preferences.",
+      "description": "Private player progression storing peanut currency, unlocked cosmetics, upgrades, Battle Pass, profile customization, friends, and stats.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "peanutBank": { "type": "number" },
         "bodyType": { "type": "string", "enum": ["slim", "normal", "chubby"] },
-        "unlockedIds": { "type": "array", "description": "List of unlocked cosmetic IDs (max 400)." },
+        "unlockedIds": { "type": "array", "description": "List of unlocked cosmetic IDs (max 600)." },
         "equippedHat": { "type": "string", "maxLength": 40 },
         "equippedGlasses": { "type": "string", "maxLength": 40 },
         "equippedSkin": { "type": "string", "maxLength": 40 },
@@ -77,7 +91,7 @@
         "bestEasy": { "type": "number" },
         "bestClassic": { "type": "number" },
         "bestTurbo": { "type": "number" },
-        "unlockedNameColors": { "type": "array", "description": "Unlocked animated name color IDs (max 60)." },
+        "unlockedNameColors": { "type": "array", "description": "Unlocked animated name color IDs (max 80)." },
         "equippedNameColor": { "type": "string", "maxLength": 40 },
         "leveledBodyType": { "type": "string", "enum": ["slim", "normal", "chubby"] },
         "leveledEquippedHat": { "type": "string", "maxLength": 40 },
@@ -87,13 +101,39 @@
         "leveledEquippedSuit": { "type": "string", "maxLength": 40 },
         "leveledEquippedPet": { "type": "string", "maxLength": 40 },
         "leveledEquippedNameColor": { "type": "string", "maxLength": 40 },
-        "unlockedAchievements": { "type": "array", "description": "Unlocked Seviyeli achievement medal IDs (max 60)." },
+        "unlockedAchievements": { "type": "array", "description": "Unlocked achievement medal IDs including secret achievements (max 80)." },
         "bestLeveledCleanFlightSec": { "type": "number" },
-        "crateInventory": { "type": "object", "description": "Owned unopened crates by tier (standard, epic, mythic, outfit, leveled_outfit, special)." },
+        "crateInventory": { "type": "object", "description": "Owned unopened crates by tier." },
         "savedCharacters": { "type": "array", "description": "Saved character outfit presets (max 12)." },
+        "playerXp": { "type": "number" },
+        "totalGamesPlayed": { "type": "number" },
+        "totalPipesPassed": { "type": "number" },
+        "totalBossesDefeated": { "type": "number" },
+        "claimedPlayerLevelRewards": { "type": "array", "description": "Claimed player level milestone numbers." },
+        "profileCustomization": { "type": "object", "description": "Equipped Steam frame, background, badge, title, name/score/entry/win effects." },
+        "unlockedProfileIds": { "type": "array", "description": "Unlocked profile customization item IDs." },
+        "battlePass": { "type": "object", "description": "50-level Battle Pass state, claimed rewards, quests, and season archives." },
+        "friends": { "type": "array", "description": "Friend list records (max 50)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "peanutBank", "bodyType", "unlockedIds", "updatedAt"]
+    },
+    "SeasonConfig": {
+      "title": "SeasonConfig",
+      "description": "Server-controlled 30-day Battle Pass season state.",
+      "type": "object",
+      "properties": {
+        "seasonId": { "type": "string", "maxLength": 40 },
+        "seasonNumber": { "type": "number" },
+        "seasonName": { "type": "string", "maxLength": 60 },
+        "themeSubtitle": { "type": "string", "maxLength": 80 },
+        "themeColor": { "type": "string", "maxLength": 20 },
+        "startedAtMs": { "type": "number" },
+        "endsAtMs": { "type": "number" },
+        "premiumCost": { "type": "number" },
+        "serverNow": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seasonId", "seasonNumber", "seasonName", "startedAtMs", "endsAtMs", "premiumCost", "serverNow"]
     },
     "UserPrivateIp": {
       "title": "UserPrivateIp",
@@ -165,15 +205,19 @@
     },
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
-      "description": "Public Klasik leaderboard entries sorted by bestScore."
+      "description": "Public Klasik leaderboard entries (registered & guest players) sorted by bestScore."
     },
     "/leveled_leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeveledLeaderboardEntry" },
-      "description": "Public Seviyeli leaderboard entries sorted by maxLevel."
+      "description": "Public Seviyeli leaderboard entries (registered & guest players) sorted by maxLevel."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProgress" },
-      "description": "Private user inventory, cosmetics, and peanut wallet."
+      "description": "Private user inventory, cosmetics, Battle Pass, profile, friends, and peanut wallet."
+    },
+    "/seasons/{seasonId}": {
+      "schema": { "$ref": "#/entities/SeasonConfig" },
+      "description": "Server-managed 30-day Battle Pass season state."
     },
     "/user_ips/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivateIp" },

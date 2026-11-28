@@ -47,6 +47,7 @@ import {
   UpgradesState,
 } from '../types/game';
 import CaseOpeningModal from './CaseOpeningModal';
+import { CartoonCrateVisual } from './CartoonCrateVisual';
 import { CosmeticItemCanvas } from './CosmeticPreviewCanvas';
 import Shop3DShowcase from './Shop3DShowcase';
 import StyledPlayerName from './StyledPlayerName';
@@ -88,6 +89,7 @@ interface ShopModalProps {
   onUpgradeDoublePeanut: () => void;
   onBuyShield: (amount: number, cost: number) => void;
   onUltraRareDrop?: (item: CosmeticItem) => void;
+  graphicsQuality?: 'low' | 'medium' | 'high';
 }
 
 export default function ShopModal({
@@ -117,12 +119,15 @@ export default function ShopModal({
   onUpgradeDoublePeanut,
   onBuyShield,
   onUltraRareDrop,
+  graphicsQuality = 'medium',
 }: ShopModalProps) {
   const [activeTab, setActiveTab] = useState<ShopTab>(initialTab || 'market');
   const [last2DTab, setLast2DTab] = useState<Exclude<ShopTab, '3d'>>('market');
   const [bulkBuyQty, setBulkBuyQty] = useState<number>(5);
   const [crateBuyNotice, setCrateBuyNotice] = useState<string | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<'all' | CosmeticCategory | 'special' | 'leveled'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | CosmeticCategory | 'special' | 'black' | 'leveled'
+  >('all');
   const [rarityFilter, setRarityFilter] = useState<'all' | Rarity>('all');
   const [onlyUnlocked, setOnlyUnlocked] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -178,6 +183,8 @@ export default function ShopModal({
     return COSMETIC_CATALOG.filter((item) => {
       if (categoryFilter === 'leveled') {
         if (!item.leveledOnly) return false;
+      } else if (categoryFilter === 'black') {
+        if (!item.isBlackCollection) return false;
       } else if (categoryFilter === 'special') {
         if (!item.isSpecial) return false;
       } else if (categoryFilter === 'suit') {
@@ -233,6 +240,32 @@ export default function ShopModal({
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
       return [...specialItems, ...highTier];
+    }
+    if (caseModalState.tier === 'toon_pet') {
+      const petPool = COSMETIC_CATALOG.filter((c) => c.category === 'pet');
+      const bonusPool = selectable.filter(
+        (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
+      );
+      return [...petPool, ...bonusPool];
+    }
+    if (caseModalState.tier === 'toon_costume') {
+      const suitPool = COSMETIC_CATALOG.filter((c) => c.category === 'suit' && !c.leveledOnly);
+      const bonusPool = selectable.filter(
+        (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
+      );
+      return [...suitPool, ...bonusPool];
+    }
+    if (caseModalState.tier === 'toon_chaos') {
+      const toonItems = COSMETIC_CATALOG.filter(
+        (c) =>
+          c.category === 'pet' ||
+          c.category === 'suit' ||
+          c.rarity === 'rare' ||
+          c.rarity === 'epic' ||
+          c.rarity === 'legendary' ||
+          c.rarity === 'mythic'
+      );
+      return toonItems.length > 0 ? toonItems : selectable;
     }
     if (caseModalState.tier === 'mythic') {
       const highTier = selectable.filter(
@@ -495,6 +528,7 @@ export default function ShopModal({
               unlockedIds={unlockedIds}
               equipped={equipped}
               crateInventory={crateInventory}
+              graphicsQuality={graphicsQuality}
               onSelectOrBuyCosmetic={onSelectOrBuyCosmetic}
               onOpenCrate={handleCrate}
               onBuySingleCrate={(tier) => handleBuyCratePack(tier, 1)}
@@ -595,70 +629,86 @@ export default function ShopModal({
                     const canAffordOne = !isLeveledLocked && peanutBank >= cfg.unitCost;
 
                     const cardClasses =
-                      tier === 'mythic'
-                        ? 'p-3.5 rounded-xl bg-gradient-to-r from-rose-950/70 via-slate-800/90 to-amber-950/45 border border-rose-400/70 flex flex-col gap-3 shadow-lg shadow-rose-950/30'
-                        : tier === 'special'
-                          ? 'p-3.5 rounded-xl bg-gradient-to-r from-amber-950/75 via-purple-950/60 to-slate-900 border border-amber-400/75 flex flex-col gap-3 shadow-lg shadow-amber-950/30'
-                          : tier === 'leveled_outfit'
-                            ? 'p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/70 via-slate-800/90 to-green-950/45 border border-emerald-400/70 flex flex-col gap-3'
-                            : tier === 'outfit'
-                              ? 'p-3.5 rounded-xl bg-gradient-to-r from-teal-950/65 via-slate-800/90 to-emerald-950/40 border border-teal-400/65 flex flex-col gap-3'
-                              : tier === 'epic'
-                                ? 'p-3.5 rounded-xl bg-slate-800/75 border border-amber-500/45 flex flex-col gap-3'
-                                : 'p-3.5 rounded-xl bg-slate-800/75 border border-purple-500/40 flex flex-col gap-3';
+                      tier === 'toon_chaos'
+                        ? 'p-3.5 rounded-2xl bg-gradient-to-r from-fuchsia-950/85 via-violet-950/75 to-amber-950/55 border-2 border-fuchsia-400/80 flex flex-col gap-3 shadow-lg shadow-fuchsia-950/35'
+                        : tier === 'toon_pet'
+                          ? 'p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/85 via-cyan-950/75 to-emerald-950/55 border-2 border-cyan-400/80 flex flex-col gap-3 shadow-lg shadow-cyan-950/35'
+                          : tier === 'toon_costume'
+                            ? 'p-3.5 rounded-2xl bg-gradient-to-r from-orange-950/85 via-rose-950/75 to-amber-950/55 border-2 border-amber-400/85 flex flex-col gap-3 shadow-lg shadow-orange-950/35'
+                            : tier === 'mythic'
+                              ? 'p-3.5 rounded-xl bg-gradient-to-r from-rose-950/70 via-slate-800/90 to-amber-950/45 border border-rose-400/70 flex flex-col gap-3 shadow-lg shadow-rose-950/30'
+                              : tier === 'special'
+                                ? 'p-3.5 rounded-xl bg-gradient-to-r from-amber-950/75 via-purple-950/60 to-slate-900 border border-amber-400/75 flex flex-col gap-3 shadow-lg shadow-amber-950/30'
+                                : tier === 'leveled_outfit'
+                                  ? 'p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/70 via-slate-800/90 to-green-950/45 border border-emerald-400/70 flex flex-col gap-3'
+                                  : tier === 'outfit'
+                                    ? 'p-3.5 rounded-xl bg-gradient-to-r from-teal-950/65 via-slate-800/90 to-emerald-950/40 border border-teal-400/65 flex flex-col gap-3'
+                                    : tier === 'epic'
+                                      ? 'p-3.5 rounded-xl bg-slate-800/75 border border-amber-500/45 flex flex-col gap-3'
+                                      : 'p-3.5 rounded-xl bg-slate-800/75 border border-purple-500/40 flex flex-col gap-3';
 
                     const iconWrapClasses =
-                      tier === 'mythic'
-                        ? 'p-2.5 rounded-lg bg-rose-500/25 text-rose-300 shrink-0 border border-rose-400/40'
-                        : tier === 'special'
-                          ? 'p-2.5 rounded-lg bg-amber-400/25 text-amber-300 shrink-0 border border-amber-400/50'
-                          : tier === 'leveled_outfit'
-                            ? 'p-2.5 rounded-lg bg-emerald-500/25 text-emerald-300 shrink-0 border border-emerald-400/40'
-                            : tier === 'outfit'
-                              ? 'p-2.5 rounded-lg bg-teal-500/20 text-teal-300 shrink-0 border border-teal-400/40'
-                              : tier === 'epic'
-                                ? 'p-2.5 rounded-lg bg-amber-500/20 text-amber-300 shrink-0'
-                                : 'p-2.5 rounded-lg bg-purple-500/20 text-purple-300 shrink-0';
+                      tier === 'toon_chaos'
+                        ? 'p-1.5 rounded-xl bg-fuchsia-500/20 shrink-0 border-2 border-fuchsia-400/60'
+                        : tier === 'toon_pet'
+                          ? 'p-1.5 rounded-xl bg-cyan-500/20 shrink-0 border-2 border-cyan-400/60'
+                          : tier === 'toon_costume'
+                            ? 'p-1.5 rounded-xl bg-amber-400/20 shrink-0 border-2 border-amber-400/60'
+                            : tier === 'mythic'
+                              ? 'p-1.5 rounded-lg bg-rose-500/20 shrink-0 border border-rose-400/40'
+                              : tier === 'special'
+                                ? 'p-1.5 rounded-lg bg-amber-400/20 shrink-0 border border-amber-400/50'
+                                : tier === 'leveled_outfit'
+                                  ? 'p-1.5 rounded-lg bg-emerald-500/20 shrink-0 border border-emerald-400/40'
+                                  : tier === 'outfit'
+                                    ? 'p-1.5 rounded-lg bg-teal-500/15 shrink-0 border border-teal-400/40'
+                                    : tier === 'epic'
+                                      ? 'p-1.5 rounded-lg bg-amber-500/15 shrink-0'
+                                      : 'p-1.5 rounded-lg bg-purple-500/15 shrink-0';
 
                     const primaryBtnClasses =
-                      tier === 'mythic'
+                      tier === 'toon_chaos'
                         ? canAffordBulk
-                          ? 'bg-gradient-to-r from-rose-500 to-amber-400 hover:from-rose-400 hover:to-amber-300 text-slate-950 cursor-pointer shadow-md shadow-rose-500/25'
+                          ? 'bg-gradient-to-r from-fuchsia-400 to-yellow-300 hover:from-fuchsia-300 hover:to-yellow-200 text-slate-950 cursor-pointer shadow-md shadow-fuchsia-500/25'
                           : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                        : tier === 'special'
+                        : tier === 'toon_pet'
                           ? canAffordBulk
-                            ? 'bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 cursor-pointer shadow-md shadow-amber-500/25'
+                            ? 'bg-gradient-to-r from-cyan-400 to-emerald-300 hover:from-cyan-300 hover:to-emerald-200 text-slate-950 cursor-pointer shadow-md shadow-cyan-500/25'
                             : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                          : tier === 'leveled_outfit'
+                          : tier === 'toon_costume'
                             ? canAffordBulk
-                              ? 'bg-gradient-to-r from-emerald-400 to-green-400 hover:from-emerald-300 hover:to-green-300 text-slate-950 cursor-pointer'
+                              ? 'bg-gradient-to-r from-orange-400 to-amber-300 hover:from-orange-300 hover:to-amber-200 text-slate-950 cursor-pointer shadow-md shadow-orange-500/25'
                               : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                            : tier === 'outfit'
+                            : tier === 'mythic'
                               ? canAffordBulk
-                                ? 'bg-gradient-to-r from-teal-400 to-emerald-400 hover:from-teal-300 hover:to-emerald-300 text-slate-950 cursor-pointer'
+                                ? 'bg-gradient-to-r from-rose-500 to-amber-400 hover:from-rose-400 hover:to-amber-300 text-slate-950 cursor-pointer shadow-md shadow-rose-500/25'
                                 : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                              : tier === 'epic'
+                              : tier === 'special'
                                 ? canAffordBulk
-                                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                                  ? 'bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 cursor-pointer shadow-md shadow-amber-500/25'
                                   : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                                : canAffordBulk
-                                  ? 'bg-purple-500 hover:bg-purple-400 text-white cursor-pointer'
-                                  : 'bg-slate-700 text-slate-500 cursor-not-allowed';
+                                : tier === 'leveled_outfit'
+                                  ? canAffordBulk
+                                    ? 'bg-gradient-to-r from-emerald-400 to-green-400 hover:from-emerald-300 hover:to-green-300 text-slate-950 cursor-pointer'
+                                    : 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                                  : tier === 'outfit'
+                                    ? canAffordBulk
+                                      ? 'bg-gradient-to-r from-teal-400 to-emerald-400 hover:from-teal-300 hover:to-emerald-300 text-slate-950 cursor-pointer'
+                                      : 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                                    : tier === 'epic'
+                                      ? canAffordBulk
+                                        ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                                        : 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                                      : canAffordBulk
+                                        ? 'bg-purple-500 hover:bg-purple-400 text-white cursor-pointer'
+                                        : 'bg-slate-700 text-slate-500 cursor-not-allowed';
 
                     return (
                       <div key={tier} className={cardClasses}>
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-3">
                             <div className={iconWrapClasses}>
-                              {tier === 'mythic' || tier === 'special' ? (
-                                <Crown className="w-5 h-5" />
-                              ) : tier === 'outfit' || tier === 'leveled_outfit' ? (
-                                <Shirt className="w-5 h-5" />
-                              ) : tier === 'epic' ? (
-                                <Sparkles className="w-5 h-5" />
-                              ) : (
-                                <Gift className="w-5 h-5" />
-                              )}
+                              <CartoonCrateVisual tier={tier} size={44} />
                             </div>
                             <div>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -668,11 +718,17 @@ export default function ShopModal({
                                 {cfg.badgeText && (
                                   <span
                                     className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${
-                                      tier === 'leveled_outfit'
-                                        ? 'text-emerald-200 bg-emerald-500/25 border-emerald-400/50'
-                                        : tier === 'special'
-                                          ? 'text-amber-200 bg-amber-500/25 border-amber-400/50'
-                                          : 'text-rose-200 bg-rose-500/25 border-rose-400/50'
+                                      tier === 'toon_chaos'
+                                        ? 'text-fuchsia-100 bg-fuchsia-500/30 border-fuchsia-300/60'
+                                        : tier === 'toon_pet'
+                                          ? 'text-cyan-100 bg-cyan-500/30 border-cyan-300/60'
+                                          : tier === 'toon_costume'
+                                            ? 'text-amber-100 bg-orange-500/30 border-amber-300/60'
+                                            : tier === 'leveled_outfit'
+                                              ? 'text-emerald-200 bg-emerald-500/25 border-emerald-400/50'
+                                              : tier === 'special'
+                                                ? 'text-amber-200 bg-amber-500/25 border-amber-400/50'
+                                                : 'text-rose-200 bg-rose-500/25 border-rose-400/50'
                                     }`}
                                   >
                                     {cfg.badgeText}
@@ -887,30 +943,42 @@ export default function ShopModal({
                   const batchOpenCount = Math.min(owned, maxBatchOpen);
 
                   const borderClass =
-                    tier === 'mythic'
-                      ? 'border-rose-400/70 bg-gradient-to-r from-rose-950/60 via-slate-800/90 to-amber-950/35'
-                      : tier === 'special'
-                        ? 'border-amber-400/75 bg-gradient-to-r from-amber-950/70 via-purple-950/55 to-slate-900'
-                        : tier === 'leveled_outfit'
-                          ? 'border-emerald-400/70 bg-gradient-to-r from-emerald-950/65 via-slate-800/90 to-green-950/35'
-                          : tier === 'outfit'
-                            ? 'border-teal-400/65 bg-gradient-to-r from-teal-950/60 via-slate-800/90 to-emerald-950/35'
-                            : tier === 'epic'
-                              ? 'border-amber-400/50 bg-slate-800/80'
-                              : 'border-purple-400/50 bg-slate-800/80';
+                    tier === 'toon_chaos'
+                      ? 'border-2 border-fuchsia-400/80 bg-gradient-to-r from-fuchsia-950/75 via-violet-950/70 to-amber-950/45'
+                      : tier === 'toon_pet'
+                        ? 'border-2 border-cyan-400/80 bg-gradient-to-r from-sky-950/75 via-cyan-950/70 to-emerald-950/45'
+                        : tier === 'toon_costume'
+                          ? 'border-2 border-amber-400/80 bg-gradient-to-r from-orange-950/75 via-rose-950/70 to-amber-950/45'
+                          : tier === 'mythic'
+                            ? 'border-rose-400/70 bg-gradient-to-r from-rose-950/60 via-slate-800/90 to-amber-950/35'
+                            : tier === 'special'
+                              ? 'border-amber-400/75 bg-gradient-to-r from-amber-950/70 via-purple-950/55 to-slate-900'
+                              : tier === 'leveled_outfit'
+                                ? 'border-emerald-400/70 bg-gradient-to-r from-emerald-950/65 via-slate-800/90 to-green-950/35'
+                                : tier === 'outfit'
+                                  ? 'border-teal-400/65 bg-gradient-to-r from-teal-950/60 via-slate-800/90 to-emerald-950/35'
+                                  : tier === 'epic'
+                                    ? 'border-amber-400/50 bg-slate-800/80'
+                                    : 'border-purple-400/50 bg-slate-800/80';
 
                   const iconWrap =
-                    tier === 'mythic'
-                      ? 'bg-rose-500/25 text-rose-300 border border-rose-400/40'
-                      : tier === 'special'
-                        ? 'bg-amber-400/25 text-amber-300 border border-amber-400/50'
-                        : tier === 'leveled_outfit'
-                          ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
-                          : tier === 'outfit'
-                            ? 'bg-teal-500/20 text-teal-300 border border-teal-400/40'
-                            : tier === 'epic'
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-purple-500/20 text-purple-300';
+                    tier === 'toon_chaos'
+                      ? 'bg-fuchsia-500/20 border-2 border-fuchsia-400/60'
+                      : tier === 'toon_pet'
+                        ? 'bg-cyan-500/20 border-2 border-cyan-400/60'
+                        : tier === 'toon_costume'
+                          ? 'bg-amber-400/20 border-2 border-amber-400/60'
+                          : tier === 'mythic'
+                            ? 'bg-rose-500/20 border border-rose-400/40'
+                            : tier === 'special'
+                              ? 'bg-amber-400/20 border border-amber-400/50'
+                              : tier === 'leveled_outfit'
+                                ? 'bg-emerald-500/20 border border-emerald-400/40'
+                                : tier === 'outfit'
+                                  ? 'bg-teal-500/15 border border-teal-400/40'
+                                  : tier === 'epic'
+                                    ? 'bg-amber-500/15'
+                                    : 'bg-purple-500/15';
 
                   return (
                     <div
@@ -919,16 +987,8 @@ export default function ShopModal({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
-                          <div className={`p-2.5 rounded-lg shrink-0 ${iconWrap}`}>
-                            {tier === 'mythic' || tier === 'special' ? (
-                              <Crown className="w-5 h-5" />
-                            ) : tier === 'outfit' || tier === 'leveled_outfit' ? (
-                              <Shirt className="w-5 h-5" />
-                            ) : tier === 'epic' ? (
-                              <Sparkles className="w-5 h-5" />
-                            ) : (
-                              <Gift className="w-5 h-5" />
-                            )}
+                          <div className={`p-1.5 rounded-xl shrink-0 ${iconWrap}`}>
+                            <CartoonCrateVisual tier={tier} size={44} />
                           </div>
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -936,11 +996,17 @@ export default function ShopModal({
                               {cfg.badgeText && (
                                 <span
                                   className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${
-                                    tier === 'leveled_outfit'
-                                      ? 'text-emerald-200 bg-emerald-500/25 border-emerald-400/50'
-                                      : tier === 'special'
-                                        ? 'text-amber-200 bg-amber-500/25 border-amber-400/50'
-                                        : 'text-rose-200 bg-rose-500/25 border-rose-400/50'
+                                    tier === 'toon_chaos'
+                                      ? 'text-fuchsia-100 bg-fuchsia-500/30 border-fuchsia-300/60'
+                                      : tier === 'toon_pet'
+                                        ? 'text-cyan-100 bg-cyan-500/30 border-cyan-300/60'
+                                        : tier === 'toon_costume'
+                                          ? 'text-amber-100 bg-orange-500/30 border-amber-300/60'
+                                          : tier === 'leveled_outfit'
+                                            ? 'text-emerald-200 bg-emerald-500/25 border-emerald-400/50'
+                                            : tier === 'special'
+                                              ? 'text-amber-200 bg-amber-500/25 border-amber-400/50'
+                                              : 'text-rose-200 bg-rose-500/25 border-rose-400/50'
                                   }`}
                                 >
                                   {cfg.badgeText}
@@ -1076,13 +1142,16 @@ export default function ShopModal({
                 </div>
               </div>
 
-              {/* Filter Bar (Özel tab placed right next to Kostüm!) */}
+              {/* Filter Bar (Özel & Siyah tabs placed right next to Kostüm!) */}
               <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-5 sm:grid-cols-9 gap-1 p-1 bg-slate-800 rounded-lg">
+                <div className="grid grid-cols-5 gap-1 p-1 bg-slate-800 rounded-lg">
                   {(
                     [
                       { key: 'all', label: `Tümü (${ownedCollectibleCount})` },
-                      { key: 'pet', label: `Pet ${ownershipSummary.byCategory.pet.owned}/5` },
+                      {
+                        key: 'pet',
+                        label: `Pet ${ownershipSummary.byCategory.pet.owned}/${ownershipSummary.byCategory.pet.total}`,
+                      },
                       { key: 'hat', label: `Şapka (${ownershipSummary.byCategory.hat.owned})` },
                       { key: 'glasses', label: `Göz (${ownershipSummary.byCategory.glasses.owned})` },
                       { key: 'skin', label: `Renk (${ownershipSummary.byCategory.skin.owned})` },
@@ -1092,8 +1161,15 @@ export default function ShopModal({
                         key: 'special',
                         label: `Özel (${ownershipSummary.byCategory.special.owned}/${ownershipSummary.byCategory.special.total})`,
                       },
+                      {
+                        key: 'black',
+                        label: `Siyah (${ownershipSummary.byCategory.black.owned}/${ownershipSummary.byCategory.black.total})`,
+                      },
                       { key: 'leveled', label: `Sev. (${ownershipSummary.byCategory.leveled.owned})` },
-                    ] as { key: 'all' | CosmeticCategory | 'special' | 'leveled'; label: string }[]
+                    ] as {
+                      key: 'all' | CosmeticCategory | 'special' | 'black' | 'leveled';
+                      label: string;
+                    }[]
                   ).map((cat) => (
                     <button
                       key={cat.key}
@@ -1105,26 +1181,44 @@ export default function ShopModal({
                             ? 'bg-emerald-500 text-slate-950 font-extrabold'
                             : cat.key === 'special'
                               ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-extrabold shadow'
-                              : cat.key === 'pet'
-                                ? 'bg-cyan-400 text-slate-950 font-extrabold'
-                                : cat.key === 'suit'
-                                  ? 'bg-rose-500 text-white font-extrabold'
-                                  : 'bg-purple-500 text-white'
+                              : cat.key === 'black'
+                                ? 'bg-gradient-to-r from-slate-950 via-purple-900 to-slate-950 text-purple-200 border border-purple-400 font-extrabold shadow'
+                                : cat.key === 'pet'
+                                  ? 'bg-cyan-400 text-slate-950 font-extrabold'
+                                  : cat.key === 'suit'
+                                    ? 'bg-rose-500 text-white font-extrabold'
+                                    : 'bg-purple-500 text-white'
                           : cat.key === 'leveled'
                             ? 'bg-emerald-500/15 text-emerald-300 hover:text-emerald-200 font-bold border border-emerald-500/35'
                             : cat.key === 'special'
                               ? 'bg-amber-500/15 text-amber-300 hover:text-amber-200 font-bold border border-amber-400/45'
-                              : cat.key === 'pet'
-                                ? 'bg-cyan-500/15 text-cyan-300 hover:text-cyan-200 font-bold border border-cyan-500/35'
-                                : cat.key === 'suit'
-                                  ? 'text-rose-300 hover:text-rose-200 font-bold'
-                                  : 'text-slate-300 hover:text-white'
+                              : cat.key === 'black'
+                                ? 'bg-slate-950/90 text-purple-300 hover:text-purple-200 font-bold border border-purple-500/45'
+                                : cat.key === 'pet'
+                                  ? 'bg-cyan-500/15 text-cyan-300 hover:text-cyan-200 font-bold border border-cyan-500/35'
+                                  : cat.key === 'suit'
+                                    ? 'text-rose-300 hover:text-rose-200 font-bold'
+                                    : 'text-slate-300 hover:text-white'
                       }`}
                     >
                       {cat.label}
                     </button>
                   ))}
                 </div>
+
+                {categoryFilter === 'black' && (
+                  <div className="p-3 rounded-xl bg-gradient-to-r from-slate-950 via-purple-950/75 to-slate-950 border border-purple-400/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-extrabold text-purple-200 flex items-center gap-1.5">
+                        <Crown className="w-4 h-4 text-purple-400 shrink-0" />
+                        <span>Efsanevi Siyah Koleksiyon (6 Parça)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Obsidyen Taç, Abis Vizör, Oniks Gövde, Gölge İmparator Zırhı, Tutulma Halkaları ve Gölge Baykuş — tamamı Efsanevi!
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {categoryFilter === 'special' && (
                   <div className="p-3 rounded-xl bg-gradient-to-r from-amber-950/75 via-purple-950/65 to-slate-900 border border-amber-400/60 flex flex-wrap items-center justify-between gap-2.5 text-xs">
@@ -1280,12 +1374,17 @@ export default function ShopModal({
                             <span className={`text-[11px] font-semibold ${rarityMeta.textClass}`}>
                               {isSecretLocked ? '???' : rarityMeta.label}
                             </span>
+                            {item.isBlackCollection && !isSecretLocked && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-950 border border-purple-400/70 text-purple-200">
+                                SİYAH
+                              </span>
+                            )}
                             {item.isSpecial && !isSecretLocked && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/60 text-amber-200">
                                 ÖZEL
                               </span>
                             )}
-                            {item.isNew && !item.isSpecial && !isSecretLocked && (
+                            {item.isNew && !item.isSpecial && !item.isBlackCollection && !isSecretLocked && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">
                                 YENİ
                               </span>

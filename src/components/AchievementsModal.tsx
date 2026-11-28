@@ -36,6 +36,7 @@ export default function AchievementsModal({
   const getCurrentProgress = (category: AchievementCategory): number => {
     if (category === 'score') return bestLeveledScore;
     if (category === 'flight') return Math.floor(bestLeveledCleanFlightSec);
+    if (category === 'secret') return 0;
     return completedLevels;
   };
 
@@ -59,10 +60,10 @@ export default function AchievementsModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-extrabold text-white leading-tight truncate">
-                Seviyeli Başarımlar & Madalyalar
+                Başarımlar, Madalyalar & Sırlar
               </h2>
               <p className="text-[11px] text-emerald-300/85 truncate">
-                Seviyeli mod madalyaları, rozetler ve özel kasalar
+                Madalyalar, gizli başarımlar, özel kasalar ve profil ödülleri
               </p>
             </div>
           </div>
@@ -107,22 +108,25 @@ export default function AchievementsModal({
 
         {/* Category Tabs */}
         <div className="px-5 pt-3 pb-2 border-b border-slate-800/70">
-          <div className="grid grid-cols-4 gap-1.5 p-1 bg-slate-800 rounded-xl">
+          <div className="grid grid-cols-5 gap-1 p-1 bg-slate-800 rounded-xl">
             {(
               [
                 { key: 'all', label: 'Tümü' },
                 { key: 'score', label: 'Skor' },
-                { key: 'flight', label: 'Hasarsız Uçuş' },
-                { key: 'level', label: 'Bölümler' },
+                { key: 'flight', label: 'Uçuş' },
+                { key: 'level', label: 'Bölüm' },
+                { key: 'secret', label: 'Gizli ???' },
               ] as { key: 'all' | AchievementCategory; label: string }[]
             ).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => setFilter(tab.key)}
-                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer truncate ${
+                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer truncate ${
                   filter === tab.key
-                    ? 'bg-emerald-500 text-slate-950'
+                    ? tab.key === 'secret'
+                      ? 'bg-purple-500 text-white'
+                      : 'bg-emerald-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -136,10 +140,13 @@ export default function AchievementsModal({
         <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-3">
           {visibleAchievements.map((ach) => {
             const isUnlocked = unlockedSet.has(ach.id);
+            const isMaskedSecret = Boolean(ach.isSecret) && !isUnlocked;
             const currentVal = getCurrentProgress(ach.category);
             const pct = isUnlocked
               ? 100
-              : Math.max(0, Math.min(100, Math.round((currentVal / ach.target) * 100)));
+              : isMaskedSecret
+                ? 0
+                : Math.max(0, Math.min(100, Math.round((currentVal / ach.target) * 100)));
             const style = MEDAL_TIER_STYLES[ach.medalTier];
             const crateCfg = ach.rewardCrateTier ? CRATE_TIER_CONFIGS[ach.rewardCrateTier] : null;
 
@@ -149,7 +156,9 @@ export default function AchievementsModal({
                 className={`p-3.5 rounded-xl border transition-colors flex flex-col gap-2.5 ${
                   isUnlocked
                     ? `bg-gradient-to-r ${style.badgeBg} ${style.border} ring-1 ${style.ring}`
-                    : 'bg-slate-800/60 border-slate-700/80'
+                    : isMaskedSecret
+                      ? 'bg-purple-950/25 border-purple-500/40'
+                      : 'bg-slate-800/60 border-slate-700/80'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -158,10 +167,14 @@ export default function AchievementsModal({
                       className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
                         isUnlocked
                           ? `bg-slate-900/75 ${style.border} ${style.text}`
-                          : 'bg-slate-900/80 border-slate-700 text-slate-500'
+                          : isMaskedSecret
+                            ? 'bg-purple-950/70 border-purple-500/50 text-purple-300'
+                            : 'bg-slate-900/80 border-slate-700 text-slate-500'
                       }`}
                     >
-                      {ach.category === 'score' ? (
+                      {isMaskedSecret ? (
+                        <span className="font-black text-sm">???</span>
+                      ) : ach.category === 'score' ? (
                         <Trophy className="w-5 h-5" />
                       ) : ach.category === 'flight' ? (
                         <ShieldCheck className="w-5 h-5" />
@@ -172,14 +185,20 @@ export default function AchievementsModal({
 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-extrabold text-sm text-white">{ach.title}</span>
+                        <span className="font-extrabold text-sm text-white">
+                          {isMaskedSecret ? '??? Gizli Başarım' : ach.title}
+                        </span>
                         <span
                           className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-950/60 border ${style.border} ${style.text}`}
                         >
-                          {style.label}
+                          {ach.isSecret ? `Gizli · ${style.label}` : style.label}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-300 mt-0.5">{ach.description}</p>
+                      <p className="text-xs text-slate-300 mt-0.5">
+                        {isMaskedSecret
+                          ? ach.secretHint || 'Bu başarımın kilidini açmak için gizli koşulu keşfet...'
+                          : ach.description}
+                      </p>
                     </div>
                   </div>
 
@@ -187,6 +206,11 @@ export default function AchievementsModal({
                     <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-300 bg-emerald-500/20 border border-emerald-400/50 px-2 py-1 rounded-lg shrink-0">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Kazanıldı</span>
+                    </span>
+                  ) : isMaskedSecret ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-300 bg-purple-950/70 border border-purple-500/40 px-2 py-1 rounded-lg shrink-0">
+                      <Lock className="w-3 h-3" />
+                      <span>Gizli</span>
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 bg-slate-900/80 border border-slate-700 px-2 py-1 rounded-lg shrink-0">

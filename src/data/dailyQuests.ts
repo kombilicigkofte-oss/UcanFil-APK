@@ -36,7 +36,7 @@ const SLOT_1_POOL: DailyQuestDefinition[] = [
     description: 'Tek uçuşta 10 boru geç',
     metric: 'pipes_single',
     target: 10,
-    rewardPeanuts: 5,
+    rewardPeanuts: 25,
   },
   {
     id: 'q_pipes_total_25',
@@ -45,7 +45,7 @@ const SLOT_1_POOL: DailyQuestDefinition[] = [
     description: 'Bugün toplam 25 boru geç',
     metric: 'pipes_total',
     target: 25,
-    rewardPeanuts: 6,
+    rewardPeanuts: 30,
   },
   {
     id: 'q_pipes_single_18',
@@ -54,7 +54,7 @@ const SLOT_1_POOL: DailyQuestDefinition[] = [
     description: 'Tek uçuşta 18 boru geç',
     metric: 'pipes_single',
     target: 18,
-    rewardPeanuts: 8,
+    rewardPeanuts: 40,
   },
   {
     id: 'q_pipes_total_40',
@@ -63,7 +63,7 @@ const SLOT_1_POOL: DailyQuestDefinition[] = [
     description: 'Bugün toplam 40 boru geç',
     metric: 'pipes_total',
     target: 40,
-    rewardPeanuts: 9,
+    rewardPeanuts: 45,
   },
 ];
 
@@ -75,7 +75,7 @@ const SLOT_2_POOL: DailyQuestDefinition[] = [
     description: 'Uçuşlarda 6 Altın Fıstık topla',
     metric: 'peanuts_total',
     target: 6,
-    rewardPeanuts: 5,
+    rewardPeanuts: 25,
   },
   {
     id: 'q_crates_total_2',
@@ -84,7 +84,7 @@ const SLOT_2_POOL: DailyQuestDefinition[] = [
     description: 'Havada 2 Kozmetik Kutusu yakala',
     metric: 'crates_total',
     target: 2,
-    rewardPeanuts: 7,
+    rewardPeanuts: 35,
   },
   {
     id: 'q_peanuts_single_4',
@@ -93,7 +93,7 @@ const SLOT_2_POOL: DailyQuestDefinition[] = [
     description: 'Tek uçuşta 4 Altın Fıstık topla',
     metric: 'peanuts_single',
     target: 4,
-    rewardPeanuts: 7,
+    rewardPeanuts: 35,
   },
   {
     id: 'q_peanuts_total_12',
@@ -102,7 +102,7 @@ const SLOT_2_POOL: DailyQuestDefinition[] = [
     description: 'Uçuşlarda 12 Altın Fıstık topla',
     metric: 'peanuts_total',
     target: 12,
-    rewardPeanuts: 8,
+    rewardPeanuts: 40,
   },
 ];
 
@@ -114,7 +114,7 @@ const SLOT_3_POOL: DailyQuestDefinition[] = [
     description: 'Bugün 3 uçuş tamamla',
     metric: 'runs_total',
     target: 3,
-    rewardPeanuts: 5,
+    rewardPeanuts: 25,
   },
   {
     id: 'q_slim_score_8',
@@ -123,7 +123,7 @@ const SLOT_3_POOL: DailyQuestDefinition[] = [
     description: 'Zayıf Fil ile tek uçuşta 8 skor yap',
     metric: 'body_score',
     target: 8,
-    rewardPeanuts: 6,
+    rewardPeanuts: 30,
     requiredBodyType: 'slim',
   },
   {
@@ -133,7 +133,7 @@ const SLOT_3_POOL: DailyQuestDefinition[] = [
     description: 'Obez Fil ile tek uçuşta 6 skor yap',
     metric: 'body_score',
     target: 6,
-    rewardPeanuts: 7,
+    rewardPeanuts: 35,
     requiredBodyType: 'chubby',
   },
   {
@@ -143,7 +143,7 @@ const SLOT_3_POOL: DailyQuestDefinition[] = [
     description: 'Turbo modda tek uçuşta 5 skor yap',
     metric: 'diff_score',
     target: 5,
-    rewardPeanuts: 8,
+    rewardPeanuts: 40,
     requiredDifficulty: 'turbo',
   },
   {
@@ -153,7 +153,7 @@ const SLOT_3_POOL: DailyQuestDefinition[] = [
     description: 'Bugün 5 uçuş tamamla',
     metric: 'runs_total',
     target: 5,
-    rewardPeanuts: 7,
+    rewardPeanuts: 35,
   },
 ];
 
