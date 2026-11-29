@@ -5,14 +5,17 @@ import {
   Bookmark,
   Box,
   CalendarCheck2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Crown,
   Flag,
   Flame,
   Lock,
   LogIn,
   LogOut,
+  Map as MapIcon,
   Maximize2,
   Minimize2,
   Package,
@@ -22,6 +25,7 @@ import {
   Settings as SettingsIcon,
   Shield,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Tag,
   Trophy,
@@ -153,6 +157,31 @@ import {
   getTodayDateKey,
 } from '../data/dailyQuests';
 import { getBiomeTheme, renderGameScene } from '../utils/renderer';
+import {
+  DEFAULT_EQUIPPED,
+  DEFAULT_NAME_COLORS,
+  DEFAULT_UNLOCKED_IDS,
+  DEFAULT_UPGRADES,
+  GRAPHICS_QUALITY_KEY,
+  GUEST_NAME_CHOSEN_KEY,
+  HighScoreMap,
+  PROFILE_OWNER_UID_KEY,
+  SavedProfile,
+  UI_THEME_STORAGE_KEY,
+  createDefaultProfile,
+  flushAllLocalSaveSnapshots,
+  getPendingDirtyUid,
+  loadDailyQuests,
+  loadHighScores,
+  loadProfile,
+  loadSavedCharacters,
+  markProfileDirtyUid,
+  mergeCloudAndLocalProgress,
+  persistSavedCharacters,
+  saveDailyQuests,
+  saveHighScores,
+  saveProfile,
+} from '../utils/saveSystem';
 import { AudioSettings, soundEngine } from '../utils/sound';
 import AchievementsModal from './AchievementsModal';
 import { ChapterIslandsModal, ChapterIslandsStrip } from './ChapterIslandsMenu';
@@ -164,465 +193,11 @@ import PlayerProfileModal, { InspectablePlayerProfile } from './PlayerProfileMod
 import ProfileFrameAvatar from './ProfileFrameAvatar';
 import RareDropExplosionModal from './RareDropExplosionModal';
 import SavedCharactersModal from './SavedCharactersModal';
-import SettingsModal, { GraphicsQuality } from './SettingsModal';
+import SettingsModal, { GraphicsQuality, UiTheme } from './SettingsModal';
 import ShopModal, { CrateSpinPayload, ShopTab } from './ShopModal';
 import StyledPlayerName from './StyledPlayerName';
 
-const HIGH_SCORE_STORAGE_KEY = 'ucan_fil_high_scores_v1';
-const PROFILE_STORAGE_KEY = 'ucan_fil_profile_v2';
-const PROFILE_BACKUP_KEY = 'ucan_fil_profile_backup_v2';
-const PROFILE_OWNER_UID_KEY = 'ucan_fil_profile_owner_uid_v1';
-const PROFILE_DIRTY_UID_KEY = 'ucan_fil_profile_dirty_uid_v1';
-const DAILY_QUESTS_STORAGE_KEY = 'ucan_fil_daily_quests_v1';
-const SAVED_CHARACTERS_STORAGE_KEY = 'ucan_fil_saved_characters_v1';
-const GRAPHICS_QUALITY_KEY = 'ucan_fil_graphics_quality_v1';
-const GUEST_NAME_CHOSEN_KEY = 'ucan_fil_guest_name_chosen_v1';
 
-type HighScoreMap = Record<Difficulty, number>;
-
-const DEFAULT_UNLOCKED_IDS = ['hat_none', 'glasses_none', 'skin_classic', 'trail_none', 'pet_none'];
-const DEFAULT_NAME_COLORS = ['name_default'];
-const DEFAULT_EQUIPPED: EquippedCosmetics = {
-  hat: 'hat_none',
-  glasses: 'glasses_none',
-  skin: 'skin_classic',
-  trail: 'trail_none',
-  suit: 'suit_none',
-  pet: 'pet_none',
-};
-const DEFAULT_UPGRADES: UpgradesState = {
-  magnetLevel: 0,
-  doublePeanutLevel: 0,
-  shieldCount: 0,
-};
-
-interface SavedProfile {
-  gameMode: GameMode;
-  difficulty: Difficulty;
-  bodyType: BodyType;
-  peanutBank: number;
-  unlockedIds: string[];
-  equipped: EquippedCosmetics;
-  unlockedNameColors: string[];
-  equippedNameColor: string;
-  leveledBodyType: BodyType;
-  leveledEquipped: EquippedCosmetics;
-  leveledEquippedNameColor: string;
-  unlockedAchievements: string[];
-  bestLeveledCleanFlightSec: number;
-  upgrades: UpgradesState;
-  crateInventory: CrateInventoryState;
-  unlockedLevel: number;
-  completedLevels: number;
-  bestLevelScore: number;
-  playerXp: number;
-  totalGamesPlayed: number;
-  totalPipesPassed: number;
-  totalBossesDefeated: number;
-  claimedPlayerLevelRewards: number[];
-  profileCustomization: ProfileCustomizationState;
-  unlockedProfileIds: string[];
-  battlePass: BattlePassState;
-  friends: FriendRecord[];
-  updatedAtMs: number;
-}
-
-function computeIntegritySig(payload: string): string {
-  let h = 2166136261;
-  const salted = `ucan_fil_savanna_guard_v1:${payload}`;
-  for (let i = 0; i < salted.length; i++) {
-    h ^= salted.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(36);
-}
-
-function canonicalizeHighScores(raw: Partial<Record<Difficulty, unknown>>): HighScoreMap {
-  return {
-    easy: Math.max(0, Math.min(999999, Math.floor(Number(raw.easy) || 0))),
-    classic: Math.max(0, Math.min(999999, Math.floor(Number(raw.classic) || 0))),
-    turbo: Math.max(0, Math.min(999999, Math.floor(Number(raw.turbo) || 0))),
-  };
-}
-
-function loadHighScores(): HighScoreMap {
-  try {
-    const raw = localStorage.getItem(HIGH_SCORE_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const scores = canonicalizeHighScores(parsed);
-      const expected = computeIntegritySig(JSON.stringify(scores));
-      if (parsed.sig && parsed.sig !== expected) {
-        return { easy: 0, classic: 0, turbo: 0 };
-      }
-      return scores;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return { easy: 0, classic: 0, turbo: 0 };
-}
-
-function saveHighScores(scores: HighScoreMap) {
-  try {
-    const canonical = canonicalizeHighScores(scores);
-    const sig = computeIntegritySig(JSON.stringify(canonical));
-    localStorage.setItem(HIGH_SCORE_STORAGE_KEY, JSON.stringify({ ...canonical, sig }));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
-  const rawUnlocked = Array.isArray(raw.unlockedIds) ? raw.unlockedIds.map(String) : [];
-  const normalizedUnlocked = rawUnlocked.map((id) => (id === 'skin_tuxedo' ? 'suit_tuxedo' : id));
-  const unlockedSet = new Set<string>([...DEFAULT_UNLOCKED_IDS, ...normalizedUnlocked]);
-  const sortedUnlocked = Array.from(unlockedSet).sort();
-  const unlockedNameColorSet = new Set<string>([
-    ...DEFAULT_NAME_COLORS,
-    ...(Array.isArray(raw.unlockedNameColors) ? raw.unlockedNameColors.map(String) : []),
-  ]);
-  const sortedNameColors = Array.from(unlockedNameColorSet).sort();
-  const rawSkin = String(raw.equipped?.skin || 'skin_classic');
-  const rawSuit = rawSkin === 'skin_tuxedo' ? 'suit_tuxedo' : String(raw.equipped?.suit || 'suit_none');
-  // Never allow Seviyeli-only costumes to carry onto the Klasik character
-  const migratedSuit = COSMETIC_BY_ID[rawSuit]?.leveledOnly ? 'suit_none' : rawSuit;
-  const migratedSkin = rawSkin === 'skin_tuxedo' ? 'skin_classic' : rawSkin;
-  const baseBodyType: BodyType =
-    raw.bodyType === 'slim' || raw.bodyType === 'chubby' ? raw.bodyType : 'normal';
-  const baseEquipped: EquippedCosmetics = {
-    hat: String(raw.equipped?.hat || 'hat_none'),
-    glasses: String(raw.equipped?.glasses || 'glasses_none'),
-    skin: migratedSkin,
-    trail: String(raw.equipped?.trail || 'trail_none'),
-    suit: migratedSuit,
-    pet: String(raw.equipped?.pet || 'pet_none'),
-  };
-  const baseNameColor = String(raw.equippedNameColor || 'name_default');
-  const leveledBodyType: BodyType =
-    raw.leveledBodyType === 'slim' || raw.leveledBodyType === 'chubby'
-      ? raw.leveledBodyType
-      : raw.leveledBodyType === 'normal'
-        ? 'normal'
-        : baseBodyType;
-  const leveledEquipped: EquippedCosmetics = raw.leveledEquipped
-    ? {
-        hat: String(raw.leveledEquipped.hat || baseEquipped.hat),
-        glasses: String(raw.leveledEquipped.glasses || baseEquipped.glasses),
-        skin: String(raw.leveledEquipped.skin || baseEquipped.skin),
-        trail: String(raw.leveledEquipped.trail || baseEquipped.trail),
-        suit: String(raw.leveledEquipped.suit || 'suit_none'),
-        pet: String(raw.leveledEquipped.pet || baseEquipped.pet || 'pet_none'),
-      }
-    : { ...baseEquipped, suit: 'suit_none' };
-  const leveledEquippedNameColor = String(raw.leveledEquippedNameColor || baseNameColor);
-  const unlockedAchievements = Array.from(
-    new Set(Array.isArray(raw.unlockedAchievements) ? raw.unlockedAchievements.map(String) : [])
-  )
-    .slice(0, 80)
-    .sort();
-
-  const rawProfileCust = (raw.profileCustomization || {}) as Partial<ProfileCustomizationState>;
-  const profileCustomization: ProfileCustomizationState = {
-    frameId: String(rawProfileCust.frameId || DEFAULT_PROFILE_CUSTOMIZATION.frameId),
-    bgId: String(rawProfileCust.bgId || DEFAULT_PROFILE_CUSTOMIZATION.bgId),
-    badgeId: String(rawProfileCust.badgeId || DEFAULT_PROFILE_CUSTOMIZATION.badgeId),
-    titleId: String(rawProfileCust.titleId || DEFAULT_PROFILE_CUSTOMIZATION.titleId),
-    nameEffectId: String(rawProfileCust.nameEffectId || DEFAULT_PROFILE_CUSTOMIZATION.nameEffectId),
-    scoreEffectId: String(rawProfileCust.scoreEffectId || DEFAULT_PROFILE_CUSTOMIZATION.scoreEffectId),
-    entryAnimId: String(rawProfileCust.entryAnimId || DEFAULT_PROFILE_CUSTOMIZATION.entryAnimId),
-    winAnimId: String(rawProfileCust.winAnimId || DEFAULT_PROFILE_CUSTOMIZATION.winAnimId),
-  };
-
-  const unlockedProfileIds = Array.from(
-    new Set([
-      ...DEFAULT_UNLOCKED_PROFILE_IDS,
-      ...(Array.isArray(raw.unlockedProfileIds) ? raw.unlockedProfileIds.map(String) : []),
-    ])
-  ).sort();
-
-  const claimedPlayerLevelRewards = Array.from(
-    new Set(
-      Array.isArray(raw.claimedPlayerLevelRewards)
-        ? raw.claimedPlayerLevelRewards.map((n) => Math.max(1, Math.floor(Number(n) || 0)))
-        : []
-    )
-  ).sort((a, b) => a - b);
-
-  const defaultBp = createInitialBattlePassState();
-  const rawBp = (raw.battlePass || {}) as Partial<BattlePassState>;
-  const battlePass: BattlePassState = {
-    seasonId: String(rawBp.seasonId || defaultBp.seasonId),
-    seasonNumber: Math.max(1, Math.floor(Number(rawBp.seasonNumber) || defaultBp.seasonNumber)),
-    passXp: Math.max(0, Math.min(9999999, Math.floor(Number(rawBp.passXp) || 0))),
-    isPremium: Boolean(rawBp.isPremium),
-    claimedFreeLevels: Array.from(
-      new Set(Array.isArray(rawBp.claimedFreeLevels) ? rawBp.claimedFreeLevels.map(Number) : [])
-    )
-      .filter((n) => n >= 1 && n <= 50)
-      .sort((a, b) => a - b),
-    claimedPremiumLevels: Array.from(
-      new Set(Array.isArray(rawBp.claimedPremiumLevels) ? rawBp.claimedPremiumLevels.map(Number) : [])
-    )
-      .filter((n) => n >= 1 && n <= 50)
-      .sort((a, b) => a - b),
-    dailyKey: String(rawBp.dailyKey || defaultBp.dailyKey),
-    weeklyKey: String(rawBp.weeklyKey || defaultBp.weeklyKey),
-    questProgress:
-      rawBp.questProgress && typeof rawBp.questProgress === 'object' ? { ...rawBp.questProgress } : {},
-    questClaimedIds: Array.from(
-      new Set(Array.isArray(rawBp.questClaimedIds) ? rawBp.questClaimedIds.map(String) : [])
-    ),
-    claimHistory: Array.isArray(rawBp.claimHistory) ? rawBp.claimHistory.slice(0, 150) : [],
-    archives: Array.isArray(rawBp.archives) ? rawBp.archives.slice(0, 24) : [],
-  };
-
-  const friends: FriendRecord[] = Array.isArray(raw.friends)
-    ? raw.friends
-        .filter((f): f is FriendRecord => Boolean(f && typeof f === 'object' && f.uid))
-        .slice(0, 50)
-        .map((f) => ({
-          uid: String(f.uid),
-          displayName: String(f.displayName || 'Oyuncu'),
-          addedAtMs: Math.max(0, Math.floor(Number(f.addedAtMs) || Date.now())),
-        }))
-    : [];
-
-  return {
-    gameMode: raw.gameMode === 'leveled' ? 'leveled' : 'classic',
-    difficulty:
-      raw.difficulty === 'easy' || raw.difficulty === 'turbo' ? raw.difficulty : 'classic',
-    bodyType: baseBodyType,
-    peanutBank: Math.max(0, Math.min(9999999, Math.floor(Number(raw.peanutBank) || 0))),
-    unlockedIds: sortedUnlocked,
-    equipped: baseEquipped,
-    unlockedNameColors: sortedNameColors,
-    equippedNameColor: baseNameColor,
-    leveledBodyType,
-    leveledEquipped,
-    leveledEquippedNameColor,
-    unlockedAchievements,
-    bestLeveledCleanFlightSec: Math.max(
-      0,
-      Math.min(999999, Math.floor(Number(raw.bestLeveledCleanFlightSec) || 0))
-    ),
-    upgrades: {
-      magnetLevel: Math.min(5, Math.max(0, Math.floor(Number(raw.upgrades?.magnetLevel) || 0))),
-      doublePeanutLevel: Math.min(
-        5,
-        Math.max(0, Math.floor(Number(raw.upgrades?.doublePeanutLevel) || 0))
-      ),
-      shieldCount: Math.min(99, Math.max(0, Math.floor(Number(raw.upgrades?.shieldCount) || 0))),
-    },
-    crateInventory: {
-      standard: Math.min(
-        9999,
-        Math.max(0, Math.floor(Number(raw.crateInventory?.standard) || 0))
-      ),
-      epic: Math.min(9999, Math.max(0, Math.floor(Number(raw.crateInventory?.epic) || 0))),
-      mythic: Math.min(9999, Math.max(0, Math.floor(Number(raw.crateInventory?.mythic) || 0))),
-      outfit: Math.min(9999, Math.max(0, Math.floor(Number(raw.crateInventory?.outfit) || 0))),
-      leveled_outfit: Math.min(
-        9999,
-        Math.max(0, Math.floor(Number(raw.crateInventory?.leveled_outfit) || 0))
-      ),
-      special: Math.min(9999, Math.max(0, Math.floor(Number(raw.crateInventory?.special) || 0))),
-      toon_chaos: Math.min(9999, Math.max(0, Math.floor(Number(raw.crateInventory?.toon_chaos) || 0))),
-      toon_pet: Math.min(9999, Math.max(0, Math.floor(Number(raw.crateInventory?.toon_pet) || 0))),
-      toon_costume: Math.min(
-        9999,
-        Math.max(0, Math.floor(Number(raw.crateInventory?.toon_costume) || 0))
-      ),
-    },
-    unlockedLevel: Math.max(1, Math.min(9999, Math.floor(Number(raw.unlockedLevel) || 1))),
-    completedLevels: Math.max(0, Math.min(9999, Math.floor(Number(raw.completedLevels) || 0))),
-    bestLevelScore: Math.max(0, Math.min(999999, Math.floor(Number(raw.bestLevelScore) || 0))),
-    playerXp: Math.max(0, Math.min(99999999, Math.floor(Number(raw.playerXp) || 0))),
-    totalGamesPlayed: Math.max(0, Math.min(9999999, Math.floor(Number(raw.totalGamesPlayed) || 0))),
-    totalPipesPassed: Math.max(0, Math.min(9999999, Math.floor(Number(raw.totalPipesPassed) || 0))),
-    totalBossesDefeated: Math.max(0, Math.min(9999999, Math.floor(Number(raw.totalBossesDefeated) || 0))),
-    claimedPlayerLevelRewards,
-    profileCustomization,
-    unlockedProfileIds,
-    battlePass,
-    friends,
-    updatedAtMs: Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0)),
-  };
-}
-
-function createDefaultProfile(): SavedProfile {
-  return canonicalizeProfile({
-    gameMode: 'classic',
-    difficulty: 'classic',
-    bodyType: 'normal',
-    peanutBank: 0,
-    unlockedIds: DEFAULT_UNLOCKED_IDS,
-    equipped: DEFAULT_EQUIPPED,
-    unlockedNameColors: DEFAULT_NAME_COLORS,
-    equippedNameColor: 'name_default',
-    leveledBodyType: 'normal',
-    leveledEquipped: DEFAULT_EQUIPPED,
-    leveledEquippedNameColor: 'name_default',
-    unlockedAchievements: [],
-    bestLeveledCleanFlightSec: 0,
-    upgrades: DEFAULT_UPGRADES,
-    crateInventory: DEFAULT_CRATE_INVENTORY,
-    unlockedLevel: 1,
-    completedLevels: 0,
-    bestLevelScore: 0,
-    playerXp: 0,
-    totalGamesPlayed: 0,
-    totalPipesPassed: 0,
-    totalBossesDefeated: 0,
-    claimedPlayerLevelRewards: [],
-    profileCustomization: DEFAULT_PROFILE_CUSTOMIZATION,
-    unlockedProfileIds: DEFAULT_UNLOCKED_PROFILE_IDS,
-    battlePass: createInitialBattlePassState(),
-    friends: [],
-    updatedAtMs: 0,
-  });
-}
-
-function hasMeaningfulProfileData(parsed: unknown): parsed is Partial<SavedProfile> {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-  const obj = parsed as Record<string, unknown>;
-  return (
-    Array.isArray(obj.unlockedIds) ||
-    typeof obj.peanutBank === 'number' ||
-    (obj.equipped !== null && typeof obj.equipped === 'object') ||
-    typeof obj.unlockedLevel === 'number'
-  );
-}
-
-function loadProfile(): SavedProfile {
-  for (const key of [PROFILE_STORAGE_KEY, PROFILE_BACKUP_KEY]) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (!hasMeaningfulProfileData(parsed)) continue;
-      // Preserve valid local saves across schema additions instead of wiping to defaults
-      return canonicalizeProfile(parsed);
-    } catch {
-      // Try backup key if primary storage JSON is corrupt
-    }
-  }
-  return createDefaultProfile();
-}
-
-function saveProfile(profile: SavedProfile) {
-  try {
-    const canonical = canonicalizeProfile(profile);
-    const sig = computeIntegritySig(JSON.stringify(canonical));
-    const serialized = JSON.stringify({ ...canonical, sig });
-    localStorage.setItem(PROFILE_STORAGE_KEY, serialized);
-    localStorage.setItem(PROFILE_BACKUP_KEY, serialized);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function getPendingDirtyUid(): string {
-  try {
-    return localStorage.getItem(PROFILE_DIRTY_UID_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-function markProfileDirtyUid(uid: string | null) {
-  try {
-    if (uid) {
-      localStorage.setItem(PROFILE_DIRTY_UID_KEY, uid);
-    } else {
-      localStorage.removeItem(PROFILE_DIRTY_UID_KEY);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function canonicalizeDailyQuests(state: DailyQuestsState): DailyQuestsState {
-  const sortedProgress: Record<string, number> = {};
-  Object.keys(state.progress || {})
-    .sort()
-    .slice(0, 10)
-    .forEach((k) => {
-      sortedProgress[k] = Math.max(0, Math.min(99999, Math.floor(Number(state.progress[k]) || 0)));
-    });
-  const sortedClaimed = Array.from(new Set((state.claimedIds || []).map(String)))
-    .sort()
-    .slice(0, 3);
-  return {
-    dateKey: String(state.dateKey || getTodayDateKey()),
-    progress: sortedProgress,
-    claimedIds: sortedClaimed,
-  };
-}
-
-function loadDailyQuests(): DailyQuestsState {
-  const todayKey = getTodayDateKey();
-  try {
-    const raw = localStorage.getItem(DAILY_QUESTS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.dateKey === todayKey) {
-        return canonicalizeDailyQuests({
-          dateKey: todayKey,
-          progress: parsed.progress && typeof parsed.progress === 'object' ? parsed.progress : {},
-          claimedIds: Array.isArray(parsed.claimedIds) ? parsed.claimedIds : [],
-        });
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return createEmptyDailyQuestsState(todayKey);
-}
-
-function saveDailyQuests(state: DailyQuestsState) {
-  try {
-    const canonical = canonicalizeDailyQuests(state);
-    const sig = computeIntegritySig(JSON.stringify(canonical));
-    localStorage.setItem(DAILY_QUESTS_STORAGE_KEY, JSON.stringify({ ...canonical, sig }));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function loadSavedCharacters(): SavedCharacterPreset[] {
-  try {
-    const raw = localStorage.getItem(SAVED_CHARACTERS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, 12).map((item, idx) => ({
-      id: String(item?.id || `preset_${idx}`).slice(0, 48),
-      name: String(item?.name || `Kombin #${idx + 1}`).slice(0, 24),
-      bodyType: item?.bodyType === 'slim' || item?.bodyType === 'chubby' ? item.bodyType : 'normal',
-      equipped: {
-        hat: String(item?.equipped?.hat || 'hat_none').slice(0, 40),
-        glasses: String(item?.equipped?.glasses || 'glasses_none').slice(0, 40),
-        skin: String(item?.equipped?.skin || 'skin_classic').slice(0, 40),
-        trail: String(item?.equipped?.trail || 'trail_none').slice(0, 40),
-        suit: String(item?.equipped?.suit || 'suit_none').slice(0, 40),
-        pet: String(item?.equipped?.pet || 'pet_none').slice(0, 40),
-      },
-      nameColorId: String(item?.nameColorId || 'name_default').slice(0, 40),
-      savedAtMs: Math.max(0, Math.floor(Number(item?.savedAtMs) || Date.now())),
-    }));
-  } catch {
-    return [];
-  }
-}
-
-function persistSavedCharacters(presets: SavedCharacterPreset[]) {
-  try {
-    localStorage.setItem(SAVED_CHARACTERS_STORAGE_KEY, JSON.stringify(presets.slice(0, 12)));
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 function createInitialClouds(): Cloud[] {
   return [
@@ -667,8 +242,8 @@ function createBossForLevel(level: number, kind: 'miniboss' | 'boss'): BossState
   };
   const maxHp =
     kind === 'boss'
-      ? Math.round(12 + level * 0.85)
-      : Math.round(8 + level * 0.55);
+      ? Math.round(40 + level * 2.1)
+      : Math.round(24 + level * 1.45);
   return {
     active: true,
     defeated: false,
@@ -683,8 +258,8 @@ function createBossForLevel(level: number, kind: 'miniboss' | 'boss'): BossState
     hp: maxHp,
     maxHp,
     phase: 0,
-    attackTimer: 1.7,
-    beamCooldown: kind === 'boss' ? 5.6 : 999,
+    attackTimer: 1.05,
+    beamCooldown: kind === 'boss' ? 3.8 : 999,
     beamState: 'none',
     beamTimer: 0,
     beamY: (WORLD_HEIGHT - GROUND_HEIGHT) * 0.46,
@@ -774,6 +349,7 @@ export default function FlappyElephantGame() {
   const [savedCharacters, setSavedCharacters] = useState<SavedCharacterPreset[]>(() =>
     loadSavedCharacters()
   );
+  const savedCharactersRef = useRef<SavedCharacterPreset[]>(savedCharacters);
 
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const arenaWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -816,6 +392,16 @@ export default function FlappyElephantGame() {
     }
     return 'medium';
   });
+  const [uiTheme, setUiTheme] = useState<UiTheme>(() => {
+    try {
+      const saved = localStorage.getItem(UI_THEME_STORAGE_KEY);
+      if (saved === 'ferah' || saved === 'modern') return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'modern';
+  });
+  const [isFerahFlightOptsOpen, setIsFerahFlightOptsOpen] = useState<boolean>(false);
   const [canInstallPwa, setCanInstallPwa] = useState<boolean>(false);
   const [dailyQuestsState, setDailyQuestsState] = useState<DailyQuestsState>(() =>
     loadDailyQuests()
@@ -943,6 +529,8 @@ export default function FlappyElephantGame() {
   const profileUpdatedAtMsRef = useRef<number>(initialProfile.updatedAtMs);
   const prevDataSignatureRef = useRef<string | null>(null);
   const prevImportantSignatureRef = useRef<string | null>(null);
+  const justHydratedSkipEchoRef = useRef<string | null>(null);
+  const dailyQuestsStateRef = useRef<DailyQuestsState>(dailyQuestsState);
   const lastSavedMutationAtRef = useRef<number>(0);
   const cloudFlushTimerRef = useRef<number | null>(null);
   const latestCloudPayloadRef = useRef<{
@@ -1154,6 +742,12 @@ export default function FlappyElephantGame() {
   useEffect(() => {
     customDisplayNameRef.current = customDisplayName;
   }, [customDisplayName]);
+  useEffect(() => {
+    savedCharactersRef.current = savedCharacters;
+  }, [savedCharacters]);
+  useEffect(() => {
+    dailyQuestsStateRef.current = dailyQuestsState;
+  }, [dailyQuestsState]);
 
   useEffect(() => {
     isMobileModeRef.current = true;
@@ -1167,6 +761,14 @@ export default function FlappyElephantGame() {
       // Ignore storage errors
     }
   }, [graphicsQuality]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(UI_THEME_STORAGE_KEY, uiTheme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [uiTheme]);
 
   useEffect(() => {
     const unlockMusic = () => {
@@ -1196,6 +798,39 @@ export default function FlappyElephantGame() {
     };
   }, []);
 
+  const buildCurrentSavedProfile = useCallback((): SavedProfile => {
+    return {
+      gameMode: gameModeRef.current,
+      difficulty: difficultyRef.current,
+      bodyType: bodyTypeRef.current,
+      peanutBank: peanutBankRef.current,
+      unlockedIds: unlockedIdsRef.current,
+      equipped: equippedRef.current,
+      unlockedNameColors: unlockedNameColorsRef.current,
+      equippedNameColor: equippedNameColorRef.current,
+      leveledBodyType: leveledBodyTypeRef.current,
+      leveledEquipped: leveledEquippedRef.current,
+      leveledEquippedNameColor: leveledNameColorRef.current,
+      unlockedAchievements: unlockedAchievementsRef.current,
+      bestLeveledCleanFlightSec: bestLeveledCleanFlightSecRef.current,
+      upgrades: upgradesRef.current,
+      crateInventory: crateInventoryRef.current,
+      unlockedLevel: unlockedLevelRef.current,
+      completedLevels: completedLevelsRef.current,
+      bestLevelScore: bestLevelScoreRef.current,
+      playerXp: playerXpRef.current,
+      totalGamesPlayed: totalGamesPlayedRef.current,
+      totalPipesPassed: totalPipesPassedRef.current,
+      totalBossesDefeated: totalBossesDefeatedRef.current,
+      claimedPlayerLevelRewards: claimedPlayerLevelRewardsRef.current,
+      profileCustomization: profileCustomizationRef.current,
+      unlockedProfileIds: unlockedProfileIdsRef.current,
+      battlePass: battlePassRef.current,
+      friends: friendsRef.current,
+      updatedAtMs: profileUpdatedAtMsRef.current,
+    };
+  }, []);
+
   const flushPendingCloudSave = useCallback(() => {
     if (cloudFlushTimerRef.current !== null) {
       window.clearTimeout(cloudFlushTimerRef.current);
@@ -1212,27 +847,63 @@ export default function FlappyElephantGame() {
       })
       .catch((err) => {
         markProfileDirtyUid(payload.uid);
+        if (!latestCloudPayloadRef.current) {
+          latestCloudPayloadRef.current = payload;
+        }
         console.warn('Cloud progress save deferred (kept local dirty backup):', err);
       });
   }, []);
 
   useEffect(() => {
-    const onHideOrExit = () => {
+    if (!user || user.isGuest || cloudHydratedUid !== user.uid) return;
+    const retryInterval = window.setInterval(() => {
+      if (getPendingDirtyUid() === user.uid && latestCloudPayloadRef.current) {
+        flushPendingCloudSave();
+      }
+    }, 5000);
+    return () => window.clearInterval(retryInterval);
+  }, [user, cloudHydratedUid, flushPendingCloudSave]);
+
+  useEffect(() => {
+    const syncFlushAll = () => {
+      const currentUser = userRef.current;
+      const isPreHydration = Boolean(
+        currentUser && !currentUser.isGuest && cloudHydratedUidRef.current !== currentUser.uid
+      );
+      if (!isPreHydration) {
+        flushAllLocalSaveSnapshots({
+          profile: buildCurrentSavedProfile(),
+          highScores: highScoresRef.current,
+          dailyQuests: dailyQuestsStateRef.current,
+          savedCharacters: savedCharactersRef.current,
+        });
+      }
       flushPendingCloudSave();
     };
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
+    const onOnlineFlush = () => {
+      if (latestCloudPayloadRef.current) {
         flushPendingCloudSave();
       }
     };
-    window.addEventListener('pagehide', onHideOrExit);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        syncFlushAll();
+      } else if (document.visibilityState === 'visible' && latestCloudPayloadRef.current) {
+        flushPendingCloudSave();
+      }
+    };
+    window.addEventListener('pagehide', syncFlushAll);
+    window.addEventListener('beforeunload', syncFlushAll);
+    window.addEventListener('online', onOnlineFlush);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('pagehide', onHideOrExit);
+      window.removeEventListener('pagehide', syncFlushAll);
+      window.removeEventListener('beforeunload', syncFlushAll);
+      window.removeEventListener('online', onOnlineFlush);
       document.removeEventListener('visibilitychange', onVisibility);
-      flushPendingCloudSave();
+      syncFlushAll();
     };
-  }, [flushPendingCloudSave]);
+  }, [buildCurrentSavedProfile, flushPendingCloudSave]);
 
   // Server-controlled 30-day Battle Pass Season & Daily/Weekly Quest Rollover sync
   const refreshServerSeason = useCallback(async () => {
@@ -1297,9 +968,21 @@ export default function FlappyElephantGame() {
     });
     let hasImportantChange = false;
     let hasAnyMutation = false;
-    if (prevDataSignatureRef.current === null) {
+    const isPreHydrationRegistered = Boolean(user && !user.isGuest && cloudHydratedUid !== user.uid);
+    const isPostHydrationCommit = Boolean(
+      user && !user.isGuest && justHydratedSkipEchoRef.current === user.uid && cloudHydratedUid === user.uid
+    );
+
+    if (isPreHydrationRegistered) {
+      return;
+    }
+
+    if (prevDataSignatureRef.current === null || isPostHydrationCommit) {
       prevDataSignatureRef.current = dataSig;
       prevImportantSignatureRef.current = importantSig;
+      if (isPostHydrationCommit) {
+        justHydratedSkipEchoRef.current = null;
+      }
     } else if (prevDataSignatureRef.current !== dataSig) {
       hasAnyMutation = true;
       prevDataSignatureRef.current = dataSig;
@@ -1343,10 +1026,14 @@ export default function FlappyElephantGame() {
     saveHighScores(highScores);
     saveDailyQuests(dailyQuestsState);
     persistSavedCharacters(savedCharacters);
+
     if (user && !user.isGuest && cloudHydratedUid === user.uid) {
-      const mutationId = lastSavedMutationAtRef.current + 1;
+      const pendingDirty = getPendingDirtyUid() === user.uid;
+      if (!hasAnyMutation && !pendingDirty) {
+        return;
+      }
       if (hasAnyMutation) {
-        lastSavedMutationAtRef.current = mutationId;
+        lastSavedMutationAtRef.current = lastSavedMutationAtRef.current + 1;
         markProfileDirtyUid(user.uid);
       }
       latestCloudPayloadRef.current = {
@@ -1390,7 +1077,7 @@ export default function FlappyElephantGame() {
         },
       };
 
-      if (hasImportantChange || getPendingDirtyUid() === user.uid) {
+      if (hasImportantChange || pendingDirty) {
         flushPendingCloudSave();
       } else {
         if (cloudFlushTimerRef.current !== null) {
@@ -1731,8 +1418,36 @@ export default function FlappyElephantGame() {
 
     const hydrateRegisteredUser = async (nextUser: GameUser, epoch: number) => {
       const creator = isUserCreator(nextUser);
-      const ip = clientIpRef.current || (await fetchClientIp());
+
+      if (!creator) {
+        setIsCreatorPanelOpen(false);
+        setGodMode(false);
+        setSpeedMultiplier(1);
+      } else {
+        setBanStatus({ banned: false });
+        if (!unsubBanned) {
+          unsubBanned = subscribeBannedLists(setBannedIps, setBannedUids);
+        }
+      }
+
+      // Fetch cloud progress & leaderboard entries IMMEDIATELY in parallel with client IP lookup
+      // so slow/blocked ipify requests on mobile WebViews/APKs never delay or stall account sync!
+      const ipPromise = clientIpRef.current
+        ? Promise.resolve(clientIpRef.current)
+        : fetchClientIp();
+
+      const [ipRes, existingSelfRes, existingSelfLeveledRes, cloudRes] = await Promise.allSettled([
+        ipPromise,
+        fetchSelfLeaderboardEntry(nextUser.uid),
+        fetchSelfLeveledLeaderboardEntry(nextUser.uid),
+        fetchCloudUserProgress(nextUser.uid),
+      ]);
       if (epoch !== authEpoch) return;
+
+      const ip =
+        ipRes.status === 'fulfilled'
+          ? ipRes.value
+          : { ipRaw: 'unknown', ipKey: 'unknown_ip' };
       clientIpRef.current = ip;
 
       if (!creator) {
@@ -1742,28 +1457,10 @@ export default function FlappyElephantGame() {
           setBanStatus(banResult);
           return;
         }
-      } else {
-        setBanStatus({ banned: false });
-        if (!unsubBanned) {
-          unsubBanned = subscribeBannedLists(setBannedIps, setBannedUids);
-        }
       }
 
       // Record player IP privately for creator moderation
       saveUserPrivateIp(nextUser.uid, ip.ipKey, ip.ipRaw).catch(() => {});
-
-      if (!creator) {
-        setIsCreatorPanelOpen(false);
-        setGodMode(false);
-        setSpeedMultiplier(1);
-      }
-
-      const [existingSelfRes, existingSelfLeveledRes, cloudRes] = await Promise.allSettled([
-        fetchSelfLeaderboardEntry(nextUser.uid),
-        fetchSelfLeveledLeaderboardEntry(nextUser.uid),
-        fetchCloudUserProgress(nextUser.uid),
-      ]);
-      if (epoch !== authEpoch) return;
 
       if (cloudRes.status === 'rejected') {
         // Retry transiently failed cloud fetch instead of permanently locking out cloud saves
@@ -1803,42 +1500,37 @@ export default function FlappyElephantGame() {
         });
       }
 
-      // Merge high scores across local (unless switching accounts), cloud progress, and leaderboard entry
-      const baseScores = isSwitchingRegisteredAccount
-        ? { easy: 0, classic: 0, turbo: 0 }
-        : highScoresRef.current;
-      const mergedScores: HighScoreMap = {
-        easy: Math.max(baseScores.easy, cloud?.bestEasy ?? 0),
-        classic: Math.max(baseScores.classic, cloud?.bestClassic ?? 0),
-        turbo: Math.max(baseScores.turbo, cloud?.bestTurbo ?? 0),
-      };
-      if (existingSelf && existingSelf.bestScore > mergedScores[existingSelf.difficulty]) {
-        mergedScores[existingSelf.difficulty] = existingSelf.bestScore;
-      }
+      const mergedResult = mergeCloudAndLocalProgress({
+        localProfile: buildCurrentSavedProfile(),
+        localHighScores: highScoresRef.current,
+        localDailyQuests: dailyQuestsStateRef.current,
+        localSavedCharacters: savedCharactersRef.current,
+        cloud,
+        existingSelf,
+        existingSelfLeveled,
+        isSwitchingRegisteredAccount,
+        isNewDeviceForAccount,
+        hasPendingLocalDirty,
+        serverSeason: serverSeasonRef.current,
+        serverNowMs: Date.now() + serverOffsetMsRef.current,
+      });
+
+      const {
+        mergedProfile,
+        mergedHighScores: mergedScores,
+        mergedDailyQuests,
+        mergedSavedCharacters,
+      } = mergedResult;
+      let needsImmediateCloudPush = mergedResult.needsImmediateCloudPush;
+
       highScoresRef.current = mergedScores;
       setHighScores(mergedScores);
       saveHighScores(mergedScores);
 
-      // Merge Seviyeli level progression
-      const baseUnlockedLvl = isSwitchingRegisteredAccount ? 1 : unlockedLevelRef.current;
-      const baseCompletedLvls = isSwitchingRegisteredAccount ? 0 : completedLevelsRef.current;
-      const baseBestLvlScore = isSwitchingRegisteredAccount ? 0 : bestLevelScoreRef.current;
+      const nextUnlockedLvl = mergedProfile.unlockedLevel;
+      const nextCompletedLvls = mergedProfile.completedLevels;
+      const nextBestLvlScore = mergedProfile.bestLevelScore;
 
-      const nextUnlockedLvl = Math.max(
-        baseUnlockedLvl,
-        cloud?.unlockedLevel ?? 1,
-        existingSelfLeveled?.maxLevel ?? 1
-      );
-      const nextCompletedLvls = Math.max(
-        baseCompletedLvls,
-        cloud?.completedLevels ?? 0,
-        existingSelfLeveled?.completedLevels ?? 0
-      );
-      const nextBestLvlScore = Math.max(
-        baseBestLvlScore,
-        cloud?.bestLevelScore ?? 0,
-        existingSelfLeveled?.bestLevelScore ?? 0
-      );
       unlockedLevelRef.current = nextUnlockedLvl;
       selectedLevelRef.current = nextUnlockedLvl;
       completedLevelsRef.current = nextCompletedLvls;
@@ -1848,470 +1540,60 @@ export default function FlappyElephantGame() {
       setCompletedLevels(nextCompletedLvls);
       setBestLevelScore(nextBestLvlScore);
 
-      if (cloud) {
-        const localUpdated = profileUpdatedAtMsRef.current;
-        const localIsEmpty =
-          localUpdated === 0 &&
-          peanutBankRef.current === 0 &&
-          unlockedIdsRef.current.length <= DEFAULT_UNLOCKED_IDS.length;
-        // Require a generous 10s lead to prevent phone clock skew from overwriting fresh local changes
-        const cloudIsNewer =
-          cloud.updatedAtMs !== undefined && cloud.updatedAtMs > localUpdated + 10000;
+      profileUpdatedAtMsRef.current = mergedProfile.updatedAtMs;
+      gameModeRef.current = mergedProfile.gameMode;
+      difficultyRef.current = mergedProfile.difficulty;
+      bodyTypeRef.current = mergedProfile.bodyType;
+      equippedRef.current = mergedProfile.equipped;
+      unlockedIdsRef.current = mergedProfile.unlockedIds;
+      unlockedNameColorsRef.current = mergedProfile.unlockedNameColors;
+      equippedNameColorRef.current = mergedProfile.equippedNameColor;
+      leveledBodyTypeRef.current = mergedProfile.leveledBodyType;
+      leveledEquippedRef.current = mergedProfile.leveledEquipped;
+      leveledNameColorRef.current = mergedProfile.leveledEquippedNameColor;
+      unlockedAchievementsRef.current = mergedProfile.unlockedAchievements;
+      bestLeveledCleanFlightSecRef.current = mergedProfile.bestLeveledCleanFlightSec;
+      upgradesRef.current = mergedProfile.upgrades;
+      crateInventoryRef.current = mergedProfile.crateInventory;
+      peanutBankRef.current = mergedProfile.peanutBank;
+      playerXpRef.current = mergedProfile.playerXp;
+      totalGamesPlayedRef.current = mergedProfile.totalGamesPlayed;
+      totalPipesPassedRef.current = mergedProfile.totalPipesPassed;
+      totalBossesDefeatedRef.current = mergedProfile.totalBossesDefeated;
+      claimedPlayerLevelRewardsRef.current = mergedProfile.claimedPlayerLevelRewards;
+      profileCustomizationRef.current = mergedProfile.profileCustomization;
+      unlockedProfileIdsRef.current = mergedProfile.unlockedProfileIds;
+      battlePassRef.current = mergedProfile.battlePass;
+      friendsRef.current = mergedProfile.friends;
+      dailyQuestsStateRef.current = mergedDailyQuests;
+      savedCharactersRef.current = mergedSavedCharacters;
 
-        if (!hasPendingLocalDirty && (isNewDeviceForAccount || localIsEmpty || cloudIsNewer)) {
-          const localUnlockedForMerge = isSwitchingRegisteredAccount ? [] : unlockedIdsRef.current;
-          const localNameColorsForMerge = isSwitchingRegisteredAccount
-            ? []
-            : unlockedNameColorsRef.current;
-
-          const mergedUnlocked = Array.from(
-            new Set([...DEFAULT_UNLOCKED_IDS, ...localUnlockedForMerge, ...cloud.unlockedIds])
-          ).sort();
-          const mergedNameColors = Array.from(
-            new Set([
-              ...DEFAULT_NAME_COLORS,
-              ...localNameColorsForMerge,
-              ...(cloud.unlockedNameColors || []),
-            ])
-          ).sort();
-
-          const nextBank = isSwitchingRegisteredAccount
-            ? cloud.peanutBank
-            : Math.max(peanutBankRef.current, cloud.peanutBank);
-          const nextUpgrades: UpgradesState = isSwitchingRegisteredAccount
-            ? cloud.upgrades
-            : {
-                magnetLevel: Math.max(
-                  upgradesRef.current.magnetLevel,
-                  cloud.upgrades.magnetLevel
-                ),
-                doublePeanutLevel: Math.max(
-                  upgradesRef.current.doublePeanutLevel,
-                  cloud.upgrades.doublePeanutLevel
-                ),
-                shieldCount: Math.max(
-                  upgradesRef.current.shieldCount,
-                  cloud.upgrades.shieldCount
-                ),
-              };
-          const nextCrates: CrateInventoryState = cloud.crateInventory
-            ? isSwitchingRegisteredAccount
-              ? cloud.crateInventory
-              : {
-                  standard: Math.max(
-                    crateInventoryRef.current.standard,
-                    cloud.crateInventory.standard
-                  ),
-                  epic: Math.max(crateInventoryRef.current.epic, cloud.crateInventory.epic),
-                  mythic: Math.max(
-                    crateInventoryRef.current.mythic,
-                    cloud.crateInventory.mythic
-                  ),
-                  outfit: Math.max(
-                    crateInventoryRef.current.outfit || 0,
-                    cloud.crateInventory.outfit || 0
-                  ),
-                  leveled_outfit: Math.max(
-                    crateInventoryRef.current.leveled_outfit || 0,
-                    cloud.crateInventory.leveled_outfit || 0
-                  ),
-                  special: Math.max(
-                    crateInventoryRef.current.special || 0,
-                    cloud.crateInventory.special || 0
-                  ),
-                  toon_chaos: Math.max(
-                    crateInventoryRef.current.toon_chaos || 0,
-                    cloud.crateInventory.toon_chaos || 0
-                  ),
-                  toon_pet: Math.max(
-                    crateInventoryRef.current.toon_pet || 0,
-                    cloud.crateInventory.toon_pet || 0
-                  ),
-                  toon_costume: Math.max(
-                    crateInventoryRef.current.toon_costume || 0,
-                    cloud.crateInventory.toon_costume || 0
-                  ),
-                }
-            : isSwitchingRegisteredAccount
-              ? { ...DEFAULT_CRATE_INVENTORY }
-              : crateInventoryRef.current;
-
-          const safeClassicEquipped: EquippedCosmetics = COSMETIC_BY_ID[cloud.equipped.suit]?.leveledOnly
-            ? { ...cloud.equipped, suit: 'suit_none' }
-            : cloud.equipped;
-          const nextLeveledBodyType = cloud.leveledBodyType || cloud.bodyType;
-          const nextLeveledEquipped = cloud.leveledEquipped || {
-            ...safeClassicEquipped,
-            suit: 'suit_none',
-          };
-          const nextLeveledNameColor =
-            cloud.leveledEquippedNameColor || cloud.equippedNameColor || 'name_default';
-          const localAchForMerge = isSwitchingRegisteredAccount
-            ? []
-            : unlockedAchievementsRef.current;
-          const mergedAchievements = Array.from(
-            new Set([...localAchForMerge, ...(cloud.unlockedAchievements || [])])
-          )
-            .slice(0, 80)
-            .sort();
-          const nextCleanFlight = isSwitchingRegisteredAccount
-            ? cloud.bestLeveledCleanFlightSec || 0
-            : Math.max(bestLeveledCleanFlightSecRef.current, cloud.bestLeveledCleanFlightSec || 0);
-
-          const nextPlayerXp = isSwitchingRegisteredAccount
-            ? cloud.playerXp || 0
-            : Math.max(playerXpRef.current, cloud.playerXp || 0);
-          const nextTotalGames = isSwitchingRegisteredAccount
-            ? cloud.totalGamesPlayed || 0
-            : Math.max(totalGamesPlayedRef.current, cloud.totalGamesPlayed || 0);
-          const nextTotalPipes = isSwitchingRegisteredAccount
-            ? cloud.totalPipesPassed || 0
-            : Math.max(totalPipesPassedRef.current, cloud.totalPipesPassed || 0);
-          const nextTotalBosses = isSwitchingRegisteredAccount
-            ? cloud.totalBossesDefeated || 0
-            : Math.max(totalBossesDefeatedRef.current, cloud.totalBossesDefeated || 0);
-          const nextClaimedLvlRewards = Array.from(
-            new Set([
-              ...(isSwitchingRegisteredAccount ? [] : claimedPlayerLevelRewardsRef.current),
-              ...(cloud.claimedPlayerLevelRewards || []),
-            ])
-          );
-          const nextProfileCustom = cloud.profileCustomization || profileCustomizationRef.current;
-          const nextUnlockedProfileIds = Array.from(
-            new Set([
-              ...DEFAULT_UNLOCKED_PROFILE_IDS,
-              ...(isSwitchingRegisteredAccount ? [] : unlockedProfileIdsRef.current),
-              ...(cloud.unlockedProfileIds || []),
-            ])
-          ).sort();
-
-          const localBp = isSwitchingRegisteredAccount
-            ? createInitialBattlePassState(serverSeasonRef.current.seasonNumber)
-            : battlePassRef.current;
-          const cloudBp = cloud.battlePass || createInitialBattlePassState(serverSeasonRef.current.seasonNumber);
-          const sameBpSeason = localBp.seasonNumber === cloudBp.seasonNumber;
-          const mergedBpRaw: BattlePassState =
-            cloudBp.seasonNumber > localBp.seasonNumber
-              ? cloudBp
-              : !sameBpSeason
-                ? localBp
-                : {
-                    ...cloudBp,
-                    passXp: Math.max(localBp.passXp, cloudBp.passXp),
-                    isPremium: Boolean(localBp.isPremium || cloudBp.isPremium),
-                    claimedFreeLevels: Array.from(
-                      new Set([...localBp.claimedFreeLevels, ...cloudBp.claimedFreeLevels])
-                    ),
-                    claimedPremiumLevels: Array.from(
-                      new Set([...localBp.claimedPremiumLevels, ...cloudBp.claimedPremiumLevels])
-                    ),
-                    questClaimedIds: Array.from(
-                      new Set([...localBp.questClaimedIds, ...cloudBp.questClaimedIds])
-                    ),
-                    questProgress: (() => {
-                      const qp: Record<string, number> = { ...localBp.questProgress };
-                      Object.entries(cloudBp.questProgress || {}).forEach(([k, v]) => {
-                        qp[k] = Math.max(qp[k] || 0, v);
-                      });
-                      return qp;
-                    })(),
-                    claimHistory: (cloudBp.claimHistory?.length || 0) >= (localBp.claimHistory?.length || 0)
-                      ? cloudBp.claimHistory
-                      : localBp.claimHistory,
-                    archives: (cloudBp.archives?.length || 0) >= (localBp.archives?.length || 0)
-                      ? cloudBp.archives
-                      : localBp.archives,
-                  };
-          const nextBattlePass = rolloverBattlePassToSeason(
-            mergedBpRaw,
-            serverSeasonRef.current,
-            Date.now() + serverOffsetMsRef.current
-          );
-          const friendMap = new Map<string, FriendRecord>();
-          if (!isSwitchingRegisteredAccount) {
-            friendsRef.current.forEach((f) => friendMap.set(f.uid, f));
-          }
-          (cloud.friends || []).forEach((f) => {
-            if (!friendMap.has(f.uid)) friendMap.set(f.uid, f);
-          });
-          const nextFriends = Array.from(friendMap.values()).slice(0, 50);
-
-          profileUpdatedAtMsRef.current = Math.max(
-            Date.now(),
-            cloud.updatedAtMs ?? 0
-          );
-          peanutBankRef.current = nextBank;
-          unlockedIdsRef.current = mergedUnlocked;
-          unlockedNameColorsRef.current = mergedNameColors;
-          unlockedAchievementsRef.current = mergedAchievements;
-          bestLeveledCleanFlightSecRef.current = nextCleanFlight;
-          upgradesRef.current = nextUpgrades;
-          crateInventoryRef.current = nextCrates;
-          bodyTypeRef.current = cloud.bodyType;
-          equippedRef.current = safeClassicEquipped;
-          leveledBodyTypeRef.current = nextLeveledBodyType;
-          leveledEquippedRef.current = nextLeveledEquipped;
-          leveledNameColorRef.current = nextLeveledNameColor;
-          playerXpRef.current = nextPlayerXp;
-          totalGamesPlayedRef.current = nextTotalGames;
-          totalPipesPassedRef.current = nextTotalPipes;
-          totalBossesDefeatedRef.current = nextTotalBosses;
-          claimedPlayerLevelRewardsRef.current = nextClaimedLvlRewards;
-          profileCustomizationRef.current = nextProfileCustom;
-          unlockedProfileIdsRef.current = nextUnlockedProfileIds;
-          battlePassRef.current = nextBattlePass;
-          friendsRef.current = nextFriends;
-
-          setPeanutBank(nextBank);
-          setBodyType(cloud.bodyType);
-          setLeveledBodyType(nextLeveledBodyType);
-          if (cloud.preferredGameMode) {
-            gameModeRef.current = cloud.preferredGameMode;
-            setGameMode(cloud.preferredGameMode);
-          }
-          if (cloud.preferredDifficulty) {
-            difficultyRef.current = cloud.preferredDifficulty;
-            setDifficulty(cloud.preferredDifficulty);
-          }
-          setEquipped(safeClassicEquipped);
-          setLeveledEquipped(nextLeveledEquipped);
-          setUnlockedIds(mergedUnlocked);
-          setUnlockedNameColors(mergedNameColors);
-          setUnlockedAchievements(mergedAchievements);
-          setBestLeveledCleanFlightSec(nextCleanFlight);
-          if (cloud.equippedNameColor) {
-            equippedNameColorRef.current = cloud.equippedNameColor;
-            setEquippedNameColor(cloud.equippedNameColor);
-          }
-          setLeveledNameColor(nextLeveledNameColor);
-          setUpgrades(nextUpgrades);
-          setCrateInventory(nextCrates);
-          setPlayerXp(nextPlayerXp);
-          setTotalGamesPlayed(nextTotalGames);
-          setTotalPipesPassed(nextTotalPipes);
-          setTotalBossesDefeated(nextTotalBosses);
-          setClaimedPlayerLevelRewards(nextClaimedLvlRewards);
-          setProfileCustomization(nextProfileCustom);
-          setUnlockedProfileIds(nextUnlockedProfileIds);
-          setBattlePass(nextBattlePass);
-          setFriends(nextFriends);
-        } else {
-          // Local session is authoritative (dirty local mutation or newer local timestamp):
-          // Keep local equipped/bank/crates/upgrades, only union unlocks & achievements from cloud unless dirty
-          if (!hasPendingLocalDirty) {
-            setPeanutBank((prev) => {
-              const next = Math.max(prev, cloud.peanutBank);
-              peanutBankRef.current = next;
-              return next;
-            });
-            setUnlockedIds((prev) => {
-              const next = Array.from(
-                new Set([...DEFAULT_UNLOCKED_IDS, ...prev, ...cloud.unlockedIds])
-              ).sort();
-              unlockedIdsRef.current = next;
-              return next;
-            });
-            setUnlockedNameColors((prev) => {
-              const next = Array.from(
-                new Set([
-                  ...DEFAULT_NAME_COLORS,
-                  ...prev,
-                  ...(cloud.unlockedNameColors || []),
-                ])
-              ).sort();
-              unlockedNameColorsRef.current = next;
-              return next;
-            });
-            setUnlockedProfileIds((prev) => {
-              const next = Array.from(
-                new Set([
-                  ...DEFAULT_UNLOCKED_PROFILE_IDS,
-                  ...prev,
-                  ...(cloud.unlockedProfileIds || []),
-                ])
-              ).sort();
-              unlockedProfileIdsRef.current = next;
-              return next;
-            });
-            if (typeof cloud.playerXp === 'number') {
-              setPlayerXp((prev) => {
-                const next = Math.max(prev, cloud.playerXp || 0);
-                playerXpRef.current = next;
-                return next;
-              });
-            }
-            if (cloud.battlePass) {
-              setBattlePass((prev) => {
-                if (prev.seasonNumber !== cloud.battlePass!.seasonNumber) {
-                  return cloud.battlePass!.seasonNumber > prev.seasonNumber ? cloud.battlePass! : prev;
-                }
-                const next: BattlePassState = {
-                  ...prev,
-                  passXp: Math.max(prev.passXp, cloud.battlePass!.passXp),
-                  isPremium: Boolean(prev.isPremium || cloud.battlePass!.isPremium),
-                  claimedFreeLevels: Array.from(
-                    new Set([...prev.claimedFreeLevels, ...cloud.battlePass!.claimedFreeLevels])
-                  ),
-                  claimedPremiumLevels: Array.from(
-                    new Set([...prev.claimedPremiumLevels, ...cloud.battlePass!.claimedPremiumLevels])
-                  ),
-                };
-                battlePassRef.current = next;
-                return next;
-              });
-            }
-            setUpgrades((prev) => {
-              const next = {
-                magnetLevel: Math.max(prev.magnetLevel, cloud.upgrades.magnetLevel),
-                doublePeanutLevel: Math.max(
-                  prev.doublePeanutLevel,
-                  cloud.upgrades.doublePeanutLevel
-                ),
-                shieldCount: Math.max(prev.shieldCount, cloud.upgrades.shieldCount),
-              };
-              upgradesRef.current = next;
-              return next;
-            });
-            if (cloud.crateInventory) {
-              setCrateInventory((prev) => {
-                const next = {
-                  standard: Math.max(prev.standard, cloud.crateInventory!.standard),
-                  epic: Math.max(prev.epic, cloud.crateInventory!.epic),
-                  mythic: Math.max(prev.mythic, cloud.crateInventory!.mythic),
-                  outfit: Math.max(prev.outfit || 0, cloud.crateInventory!.outfit || 0),
-                  leveled_outfit: Math.max(
-                    prev.leveled_outfit || 0,
-                    cloud.crateInventory!.leveled_outfit || 0
-                  ),
-                  special: Math.max(prev.special || 0, cloud.crateInventory!.special || 0),
-                  toon_chaos: Math.max(prev.toon_chaos || 0, cloud.crateInventory!.toon_chaos || 0),
-                  toon_pet: Math.max(prev.toon_pet || 0, cloud.crateInventory!.toon_pet || 0),
-                  toon_costume: Math.max(
-                    prev.toon_costume || 0,
-                    cloud.crateInventory!.toon_costume || 0
-                  ),
-                };
-                crateInventoryRef.current = next;
-                return next;
-              });
-            }
-          }
-          if (cloud.unlockedAchievements && cloud.unlockedAchievements.length > 0) {
-            setUnlockedAchievements((prev) =>
-              Array.from(new Set([...prev, ...cloud.unlockedAchievements!]))
-                .slice(0, 80)
-                .sort()
-            );
-          }
-          if (typeof cloud.bestLeveledCleanFlightSec === 'number') {
-            setBestLeveledCleanFlightSec((prev) =>
-              Math.max(prev, cloud.bestLeveledCleanFlightSec || 0)
-            );
-          }
-        }
-
-        const todayKey = getTodayDateKey();
-        if (cloud.dailyQuestsDate === todayKey) {
-          setDailyQuestsState((prev) => {
-            const base =
-              !isSwitchingRegisteredAccount && prev.dateKey === todayKey
-                ? prev
-                : createEmptyDailyQuestsState(todayKey);
-            const mergedProgress: Record<string, number> = { ...base.progress };
-            if (cloud.dailyQuestsProgress) {
-              Object.entries(cloud.dailyQuestsProgress).forEach(([k, v]) => {
-                mergedProgress[k] = Math.max(mergedProgress[k] || 0, v);
-              });
-            }
-            const mergedClaimed = Array.from(
-              new Set([...base.claimedIds, ...(cloud.dailyQuestsClaimed || [])])
-            ).slice(0, 3);
-            return {
-              dateKey: todayKey,
-              progress: mergedProgress,
-              claimedIds: mergedClaimed,
-            };
-          });
-        } else if (isSwitchingRegisteredAccount) {
-          setDailyQuestsState(createEmptyDailyQuestsState(todayKey));
-        }
-
-        if (Array.isArray(cloud.savedCharacters)) {
-          setSavedCharacters((prev) => {
-            if (isSwitchingRegisteredAccount) {
-              return cloud.savedCharacters!.slice(0, 12);
-            }
-            const byId = new Map<string, SavedCharacterPreset>();
-            for (const cp of cloud.savedCharacters!) {
-              byId.set(cp.id, cp);
-            }
-            for (const p of prev) {
-              if (!byId.has(p.id)) byId.set(p.id, p);
-            }
-            return Array.from(byId.values()).slice(0, 12);
-          });
-        }
-      } else if (isSwitchingRegisteredAccount) {
-        const clean = createDefaultProfile();
-        profileUpdatedAtMsRef.current = 0;
-        peanutBankRef.current = clean.peanutBank;
-        unlockedIdsRef.current = clean.unlockedIds;
-        unlockedNameColorsRef.current = clean.unlockedNameColors;
-        equippedNameColorRef.current = clean.equippedNameColor;
-        leveledBodyTypeRef.current = clean.leveledBodyType;
-        leveledEquippedRef.current = clean.leveledEquipped;
-        leveledNameColorRef.current = clean.leveledEquippedNameColor;
-        unlockedAchievementsRef.current = clean.unlockedAchievements;
-        bestLeveledCleanFlightSecRef.current = clean.bestLeveledCleanFlightSec;
-        upgradesRef.current = clean.upgrades;
-        crateInventoryRef.current = clean.crateInventory;
-        bodyTypeRef.current = clean.bodyType;
-        equippedRef.current = clean.equipped;
-        gameModeRef.current = clean.gameMode;
-        unlockedLevelRef.current = clean.unlockedLevel;
-        selectedLevelRef.current = clean.unlockedLevel;
-        completedLevelsRef.current = clean.completedLevels;
-        bestLevelScoreRef.current = clean.bestLevelScore;
-        playerXpRef.current = clean.playerXp;
-        totalGamesPlayedRef.current = clean.totalGamesPlayed;
-        totalPipesPassedRef.current = clean.totalPipesPassed;
-        totalBossesDefeatedRef.current = clean.totalBossesDefeated;
-        claimedPlayerLevelRewardsRef.current = clean.claimedPlayerLevelRewards;
-        profileCustomizationRef.current = clean.profileCustomization;
-        unlockedProfileIdsRef.current = clean.unlockedProfileIds;
-        battlePassRef.current = createInitialBattlePassState(serverSeasonRef.current.seasonNumber);
-        friendsRef.current = clean.friends;
-        setGameMode(clean.gameMode);
-        setDifficulty(clean.difficulty);
-        setBodyType(clean.bodyType);
-        setLeveledBodyType(clean.leveledBodyType);
-        setUnlockedLevel(clean.unlockedLevel);
-        setSelectedLevel(clean.unlockedLevel);
-        setCompletedLevels(clean.completedLevels);
-        setBestLevelScore(clean.bestLevelScore);
-        setPeanutBank(clean.peanutBank);
-        setUnlockedIds(clean.unlockedIds);
-        setEquipped(clean.equipped);
-        setLeveledEquipped(clean.leveledEquipped);
-        setUnlockedNameColors(clean.unlockedNameColors);
-        setEquippedNameColor(clean.equippedNameColor);
-        setLeveledNameColor(clean.leveledEquippedNameColor);
-        setUnlockedAchievements(clean.unlockedAchievements);
-        setBestLeveledCleanFlightSec(clean.bestLeveledCleanFlightSec);
-        setUpgrades(clean.upgrades);
-        setCrateInventory(clean.crateInventory);
-        setPlayerXp(clean.playerXp);
-        setTotalGamesPlayed(clean.totalGamesPlayed);
-        setTotalPipesPassed(clean.totalPipesPassed);
-        setTotalBossesDefeated(clean.totalBossesDefeated);
-        setClaimedPlayerLevelRewards(clean.claimedPlayerLevelRewards);
-        setProfileCustomization(clean.profileCustomization);
-        setUnlockedProfileIds(clean.unlockedProfileIds);
-        setBattlePass(battlePassRef.current);
-        setFriends(clean.friends);
-        setSavedCharacters([]);
-        setDailyQuestsState(createEmptyDailyQuestsState(getTodayDateKey()));
-      }
+      setGameMode(mergedProfile.gameMode);
+      setDifficulty(mergedProfile.difficulty);
+      setBodyType(mergedProfile.bodyType);
+      setLeveledBodyType(mergedProfile.leveledBodyType);
+      setEquipped(mergedProfile.equipped);
+      setLeveledEquipped(mergedProfile.leveledEquipped);
+      setPeanutBank(mergedProfile.peanutBank);
+      setUnlockedIds(mergedProfile.unlockedIds);
+      setUnlockedNameColors(mergedProfile.unlockedNameColors);
+      setEquippedNameColor(mergedProfile.equippedNameColor);
+      setLeveledNameColor(mergedProfile.leveledEquippedNameColor);
+      setUnlockedAchievements(mergedProfile.unlockedAchievements);
+      setBestLeveledCleanFlightSec(mergedProfile.bestLeveledCleanFlightSec);
+      setUpgrades(mergedProfile.upgrades);
+      setCrateInventory(mergedProfile.crateInventory);
+      setPlayerXp(mergedProfile.playerXp);
+      setTotalGamesPlayed(mergedProfile.totalGamesPlayed);
+      setTotalPipesPassed(mergedProfile.totalPipesPassed);
+      setTotalBossesDefeated(mergedProfile.totalBossesDefeated);
+      setClaimedPlayerLevelRewards(mergedProfile.claimedPlayerLevelRewards);
+      setProfileCustomization(mergedProfile.profileCustomization);
+      setUnlockedProfileIds(mergedProfile.unlockedProfileIds);
+      setBattlePass(mergedProfile.battlePass);
+      setFriends(mergedProfile.friends);
+      setDailyQuestsState(mergedDailyQuests);
+      setSavedCharacters(mergedSavedCharacters);
 
       try {
         localStorage.setItem(PROFILE_OWNER_UID_KEY, nextUser.uid);
@@ -2331,6 +1613,7 @@ export default function FlappyElephantGame() {
         (cloud?.peanutBank ?? 0) < 100
       ) {
         grantCreatorEverything();
+        needsImmediateCloudPush = true;
       } else if (
         creator &&
         Math.max(
@@ -2341,10 +1624,70 @@ export default function FlappyElephantGame() {
         const allNameColorIds = NAME_COLOR_CATALOG.map((n) => n.id);
         unlockedNameColorsRef.current = allNameColorIds;
         setUnlockedNameColors(allNameColorIds);
+        needsImmediateCloudPush = true;
       }
 
+      flushAllLocalSaveSnapshots({
+        profile: buildCurrentSavedProfile(),
+        highScores: mergedScores,
+        dailyQuests: dailyQuestsStateRef.current,
+        savedCharacters: savedCharactersRef.current,
+      });
+
+      if (needsImmediateCloudPush) {
+        markProfileDirtyUid(nextUser.uid);
+      }
+
+      justHydratedSkipEchoRef.current = nextUser.uid;
       cloudHydratedUidRef.current = nextUser.uid;
       setCloudHydratedUid(nextUser.uid);
+
+      if (needsImmediateCloudPush) {
+        saveCloudUserProgress(nextUser.uid, {
+          peanutBank: peanutBankRef.current,
+          bodyType: bodyTypeRef.current,
+          unlockedIds: unlockedIdsRef.current,
+          equipped: equippedRef.current,
+          unlockedNameColors: unlockedNameColorsRef.current,
+          equippedNameColor: equippedNameColorRef.current,
+          leveledBodyType: leveledBodyTypeRef.current,
+          leveledEquipped: leveledEquippedRef.current,
+          leveledEquippedNameColor: leveledNameColorRef.current,
+          unlockedAchievements: unlockedAchievementsRef.current,
+          bestLeveledCleanFlightSec: bestLeveledCleanFlightSecRef.current,
+          upgrades: upgradesRef.current,
+          crateInventory: crateInventoryRef.current,
+          preferredDifficulty: difficultyRef.current,
+          preferredGameMode: gameModeRef.current,
+          unlockedLevel: unlockedLevelRef.current,
+          completedLevels: completedLevelsRef.current,
+          bestLevelScore: bestLevelScoreRef.current,
+          bestEasy: mergedScores.easy,
+          bestClassic: mergedScores.classic,
+          bestTurbo: mergedScores.turbo,
+          playerXp: playerXpRef.current,
+          totalGamesPlayed: totalGamesPlayedRef.current,
+          totalPipesPassed: totalPipesPassedRef.current,
+          totalBossesDefeated: totalBossesDefeatedRef.current,
+          claimedPlayerLevelRewards: claimedPlayerLevelRewardsRef.current,
+          profileCustomization: profileCustomizationRef.current,
+          unlockedProfileIds: unlockedProfileIdsRef.current,
+          battlePass: battlePassRef.current,
+          friends: friendsRef.current,
+          savedCharacters: savedCharactersRef.current,
+          dailyQuestsDate: dailyQuestsStateRef.current.dateKey,
+          dailyQuestsProgress: dailyQuestsStateRef.current.progress,
+          dailyQuestsClaimed: dailyQuestsStateRef.current.claimedIds,
+        })
+          .then(() => {
+            if (lastSavedMutationAtRef.current === 0) {
+              markProfileDirtyUid(null);
+            }
+          })
+          .catch(() => {
+            markProfileDirtyUid(nextUser.uid);
+          });
+      }
 
       const bestLocal = Math.max(mergedScores.easy, mergedScores.classic, mergedScores.turbo);
       const lvlProgress = getPlayerLevelProgress(playerXpRef.current);
@@ -2497,7 +1840,7 @@ export default function FlappyElephantGame() {
       unsub();
       if (unsubBanned) unsubBanned();
     };
-  }, [grantCreatorEverything]);
+  }, [buildCurrentSavedProfile, grantCreatorEverything]);
 
   // Subscribe to real-time Klasik & Seviyeli Leaderboards
   useEffect(() => {
@@ -2865,7 +2208,7 @@ export default function FlappyElephantGame() {
 
     if (newlyEarned.length === 0) return;
 
-    const nextIds = Array.from(currentSet).slice(0, 80).sort();
+    const nextIds = Array.from(currentSet).slice(0, 120).sort();
     unlockedAchievementsRef.current = nextIds;
     setUnlockedAchievements(nextIds);
     setNewlyUnlockedAchievements((prev) => [...prev, ...newlyEarned]);
@@ -3203,7 +2546,7 @@ export default function FlappyElephantGame() {
 
       if (newlyEarned.length === 0) return;
 
-      const nextIds = Array.from(currentSet).slice(0, 80).sort();
+      const nextIds = Array.from(currentSet).slice(0, 120).sort();
       unlockedAchievementsRef.current = nextIds;
       setUnlockedAchievements(nextIds);
       setNewlyUnlockedAchievements((prev) => [...prev, ...newlyEarned]);
@@ -3693,7 +3036,7 @@ export default function FlappyElephantGame() {
     const activeBoss = bossRef.current;
     if (activeBoss && activeBoss.active && !activeBoss.defeated) {
       const nowMs = performance.now();
-      if (nowMs - lastFlapShotMsRef.current >= 140) {
+      if (nowMs - lastFlapShotMsRef.current >= 200) {
         lastFlapShotMsRef.current = nowMs;
         playerBoltsRef.current.push({
           id: nextEntityIdRef.current++,
@@ -4808,6 +4151,9 @@ export default function FlappyElephantGame() {
   ]);
 
   const handleSignOut = useCallback(() => {
+    flushPendingCloudSave();
+    cloudHydratedUidRef.current = null;
+    setCloudHydratedUid(null);
     try {
       localStorage.removeItem(PROFILE_OWNER_UID_KEY);
     } catch {
@@ -4820,11 +4166,28 @@ export default function FlappyElephantGame() {
     selectedLevelRef.current = clean.unlockedLevel;
     completedLevelsRef.current = clean.completedLevels;
     bestLevelScoreRef.current = clean.bestLevelScore;
+    peanutBankRef.current = clean.peanutBank;
+    unlockedIdsRef.current = clean.unlockedIds;
+    unlockedNameColorsRef.current = clean.unlockedNameColors;
+    equippedNameColorRef.current = clean.equippedNameColor;
     leveledBodyTypeRef.current = clean.leveledBodyType;
     leveledEquippedRef.current = clean.leveledEquipped;
     leveledNameColorRef.current = clean.leveledEquippedNameColor;
     unlockedAchievementsRef.current = clean.unlockedAchievements;
     bestLeveledCleanFlightSecRef.current = clean.bestLeveledCleanFlightSec;
+    upgradesRef.current = clean.upgrades;
+    crateInventoryRef.current = clean.crateInventory;
+    bodyTypeRef.current = clean.bodyType;
+    equippedRef.current = clean.equipped;
+    playerXpRef.current = clean.playerXp;
+    totalGamesPlayedRef.current = clean.totalGamesPlayed;
+    totalPipesPassedRef.current = clean.totalPipesPassed;
+    totalBossesDefeatedRef.current = clean.totalBossesDefeated;
+    claimedPlayerLevelRewardsRef.current = clean.claimedPlayerLevelRewards;
+    profileCustomizationRef.current = clean.profileCustomization;
+    unlockedProfileIdsRef.current = clean.unlockedProfileIds;
+    battlePassRef.current = createInitialBattlePassState(serverSeasonRef.current.seasonNumber);
+    friendsRef.current = clean.friends;
     setGameMode(clean.gameMode);
     setDifficulty(clean.difficulty);
     setBodyType(clean.bodyType);
@@ -4844,11 +4207,20 @@ export default function FlappyElephantGame() {
     setBestLeveledCleanFlightSec(clean.bestLeveledCleanFlightSec);
     setUpgrades(clean.upgrades);
     setCrateInventory(clean.crateInventory);
+    setPlayerXp(clean.playerXp);
+    setTotalGamesPlayed(clean.totalGamesPlayed);
+    setTotalPipesPassed(clean.totalPipesPassed);
+    setTotalBossesDefeated(clean.totalBossesDefeated);
+    setClaimedPlayerLevelRewards(clean.claimedPlayerLevelRewards);
+    setProfileCustomization(clean.profileCustomization);
+    setUnlockedProfileIds(clean.unlockedProfileIds);
+    setBattlePass(battlePassRef.current);
+    setFriends(clean.friends);
     setSavedCharacters([]);
     setHighScores({ easy: 0, classic: 0, turbo: 0 });
     setDailyQuestsState(createEmptyDailyQuestsState(getTodayDateKey()));
     signOutUser().catch(() => {});
-  }, []);
+  }, [flushPendingCloudSave]);
 
   const toggleFullscreen = useCallback(async () => {
     const target = stageContainerRef.current as
@@ -5435,28 +4807,28 @@ export default function FlappyElephantGame() {
             activeBoss.hitFlash = Math.max(0, activeBoss.hitFlash - dt);
           }
 
-          // Slide into arena then patrol vertically (fair & friendly pacing)
-          const levelDifficultyFactor = 1 + Math.min(1.0, (activeBoss.level - 5) * 0.03);
-          const enrageFactor = activeBoss.enraged ? 1.12 : 1;
+          // Slide into arena then patrol vertically (engaging duel pacing)
+          const levelDifficultyFactor = 1 + Math.min(1.05, (activeBoss.level - 5) * 0.032);
+          const enrageFactor = activeBoss.enraged ? 1.2 : 1;
           if (activeBoss.x > activeBoss.targetX) {
-            activeBoss.x = Math.max(activeBoss.targetX, activeBoss.x - 210 * dt);
+            activeBoss.x = Math.max(activeBoss.targetX, activeBoss.x - 240 * dt);
           } else {
-            activeBoss.phase += dt * (1.35 + Math.min(1.0, activeBoss.level * 0.03)) * enrageFactor;
-            const minBossY = activeBoss.radius + 58;
-            const maxBossY = playableHeight - activeBoss.radius - 48;
+            activeBoss.phase += dt * (1.55 + Math.min(1.1, activeBoss.level * 0.032)) * enrageFactor;
+            const minBossY = activeBoss.radius + 54;
+            const maxBossY = playableHeight - activeBoss.radius - 46;
             const midY = (minBossY + maxBossY) * 0.5;
-            const ampY = (maxBossY - minBossY) * 0.38;
+            const ampY = (maxBossY - minBossY) * 0.42;
             const targetPatrolY =
               midY +
-              Math.sin(activeBoss.phase) * ampY * 0.65 +
-              (el.y - midY) * 0.18;
-            activeBoss.y += (Math.max(minBossY, Math.min(maxBossY, targetPatrolY)) - activeBoss.y) * Math.min(1, dt * 3.8);
+              Math.sin(activeBoss.phase) * ampY * 0.72 +
+              (el.y - midY) * 0.22;
+            activeBoss.y += (Math.max(minBossY, Math.min(maxBossY, targetPatrolY)) - activeBoss.y) * Math.min(1, dt * 4.4);
           }
 
-          // Auto-fire steady support bolts while fighting Boss (in addition to flap shots!)
+          // Auto-fire steady support bolts while fighting Boss (rewards active flapping for faster clear)
           autoFireTimerRef.current -= dt;
           if (autoFireTimerRef.current <= 0) {
-            autoFireTimerRef.current = 0.3;
+            autoFireTimerRef.current = 0.42;
             playerBoltsRef.current.push({
               id: nextEntityIdRef.current++,
               x: el.x + 28,
@@ -5477,7 +4849,7 @@ export default function FlappyElephantGame() {
               bolt.x = WORLD_WIDTH + 999; // mark spent
               activeBoss.hp = Math.max(0, activeBoss.hp - bolt.damage);
               activeBoss.hitFlash = 0.11;
-              if (!activeBoss.enraged && activeBoss.hp <= activeBoss.maxHp * 0.35) {
+              if (!activeBoss.enraged && activeBoss.hp <= activeBoss.maxHp * 0.4) {
                 activeBoss.enraged = true;
                 showBanner(`${activeBoss.name} Öfkelendi!`, 2000);
               }
@@ -5532,31 +4904,33 @@ export default function FlappyElephantGame() {
               crossed: false,
             };
           } else if (activeBoss.x <= activeBoss.targetX + 20) {
-            // Boss Projectile Attacks (friendly pacing & clear gaps)
+            // Boss Projectile Attacks (readable patterns, real challenge without unfair spam)
             activeBoss.attackTimer -= dt * enrageFactor;
             if (activeBoss.attackTimer <= 0) {
               const baseInterval = Math.max(
-                1.35,
-                (activeBoss.kind === 'boss' ? 2.15 : 2.35) -
-                  Math.min(0.75, (activeBoss.level - 5) * 0.015)
+                0.95,
+                (activeBoss.kind === 'boss' ? 1.55 : 1.75) -
+                  Math.min(0.55, (activeBoss.level - 5) * 0.015)
               );
               activeBoss.attackTimer = baseInterval;
 
               const projSpeed = Math.min(
-                280,
-                (165 + activeBoss.level * 2.8) * (activeBoss.enraged ? 1.08 : 1)
+                340,
+                (205 + activeBoss.level * 3.4) * (activeBoss.enraged ? 1.15 : 1)
               );
               const aimDx = el.x - (activeBoss.x - activeBoss.radius);
               const aimDy = el.y - activeBoss.y;
               const aimAngle = Math.atan2(aimDy, aimDx);
               const spreadCount =
                 activeBoss.kind === 'boss'
-                  ? activeBoss.enraged || activeBoss.level >= 25
-                    ? 2
-                    : 1
-                  : activeBoss.level >= 30
-                    ? 2
-                    : 1;
+                  ? activeBoss.enraged || activeBoss.level >= 20
+                    ? 3
+                    : 2
+                  : activeBoss.enraged && activeBoss.level >= 25
+                    ? 3
+                    : activeBoss.enraged || activeBoss.level >= 15
+                      ? 2
+                      : 1;
               const style: BossProjectile['style'] =
                 activeBoss.archetype === 'cyber_drone'
                   ? 'spike'
@@ -5574,7 +4948,7 @@ export default function FlappyElephantGame() {
                 const offsetAngle =
                   spreadCount === 1
                     ? 0
-                    : (s - (spreadCount - 1) / 2) * (activeBoss.kind === 'boss' ? 0.28 : 0.24);
+                    : (s - (spreadCount - 1) / 2) * (activeBoss.kind === 'boss' ? 0.28 : 0.25);
                 const ang = aimAngle + offsetAngle;
                 bossProjectilesRef.current.push({
                   id: nextEntityIdRef.current++,
@@ -5582,7 +4956,7 @@ export default function FlappyElephantGame() {
                   y: activeBoss.y + 6,
                   vx: Math.cos(ang) * projSpeed,
                   vy: Math.sin(ang) * projSpeed,
-                  radius: activeBoss.kind === 'boss' ? 8.5 : 7.5,
+                  radius: activeBoss.kind === 'boss' ? 9 : 8,
                   color,
                   coreColor: '#FFFFFF',
                   style,
@@ -5596,7 +4970,7 @@ export default function FlappyElephantGame() {
                 activeBoss.beamCooldown -= dt * enrageFactor;
                 if (activeBoss.beamCooldown <= 0) {
                   activeBoss.beamState = 'charging';
-                  activeBoss.beamTimer = Math.max(1.15, 1.45 - activeBoss.level * 0.005);
+                  activeBoss.beamTimer = Math.max(0.95, 1.25 - activeBoss.level * 0.005);
                   activeBoss.beamY = Math.max(
                     58,
                     Math.min(playableHeight - 58, el.y)
@@ -5606,14 +4980,14 @@ export default function FlappyElephantGame() {
                 activeBoss.beamTimer -= dt;
                 if (activeBoss.beamTimer <= 0) {
                   activeBoss.beamState = 'firing';
-                  activeBoss.beamTimer = 0.36;
+                  activeBoss.beamTimer = 0.42;
                 }
               } else if (activeBoss.beamState === 'firing') {
                 activeBoss.beamTimer -= dt;
                 if (
                   el.invincibleTimer <= 0 &&
                   !isGodActive &&
-                  Math.abs(el.y - activeBoss.beamY) <= activeBoss.beamHeight * 0.4 + hitboxRadius * 0.58 &&
+                  Math.abs(el.y - activeBoss.beamY) <= activeBoss.beamHeight * 0.42 + hitboxRadius * 0.6 &&
                   el.x < activeBoss.x
                 ) {
                   if (hasActiveShieldRef.current) {
@@ -5624,7 +4998,7 @@ export default function FlappyElephantGame() {
                 }
                 if (activeBoss.beamTimer <= 0) {
                   activeBoss.beamState = 'none';
-                  activeBoss.beamCooldown = Math.max(4.5, 6.5 - activeBoss.level * 0.03) / levelDifficultyFactor;
+                  activeBoss.beamCooldown = Math.max(3.6, 5.2 - activeBoss.level * 0.03) / levelDifficultyFactor;
                 }
               }
             }
@@ -5937,7 +5311,7 @@ export default function FlappyElephantGame() {
         {user && (
           <button
             type="button"
-            onClick={() => signOutUser().catch(() => {})}
+            onClick={handleSignOut}
             className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -6017,18 +5391,29 @@ export default function FlappyElephantGame() {
   const showTopHeader = !isFullscreen && gameState === 'TITLE_MENU' && !isCustomizing;
   const isLandscapeMenu = !isFullscreen && gameState === 'TITLE_MENU' && isLandscape;
   const isPortraitFullBleedPlay = !isFullscreen && !isLandscape && gameState !== 'TITLE_MENU';
+  const isFerahUi = uiTheme === 'ferah';
 
   return (
-    <div className="h-full w-full flex flex-col bg-slate-950 overflow-hidden select-none">
+    <div
+      className={`h-full w-full flex flex-col overflow-hidden select-none ${
+        isFerahUi
+          ? 'bg-gradient-to-b from-[#080d18] via-[#070b14] to-[#050810]'
+          : 'bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.09),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(16,185,129,0.06),_transparent_55%),#070b14]'
+      }`}
+    >
       {/* Compact Mobile Top App Bar (hidden during gameplay & customization so live canvas gets maximum view) */}
       {showTopHeader && (
         <header
           className={`shrink-0 ${
             isLandscape ? 'h-[44px]' : 'h-[52px]'
-          } px-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 z-20`}
+          } px-2.5 sm:px-3.5 flex items-center justify-between gap-1.5 sm:gap-2 z-20 ${
+            isFerahUi
+              ? 'bg-slate-950/60 backdrop-blur-md border-b border-white/[0.06]'
+              : 'bg-slate-900/75 backdrop-blur-md border-b border-white/10'
+          }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-base font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            <h1 className="text-sm sm:text-base font-extrabold tracking-tight whitespace-nowrap shrink-0 bg-gradient-to-r from-amber-200 via-white to-amber-300 bg-clip-text text-transparent">
               Uçan Fil
             </h1>
             {user && (
@@ -6038,7 +5423,7 @@ export default function FlappyElephantGame() {
                   setInspectedPlayer(null);
                   setProfileModalMode('self');
                 }}
-                className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/80 cursor-pointer touch-manipulation min-w-0"
+                className="flex items-center gap-1 sm:gap-1.5 px-1.5 py-0.5 rounded-xl border cursor-pointer touch-manipulation min-w-0 transition-colors bg-white/[0.06] hover:bg-white/[0.11] border-white/10"
                 title="Profil & Çerçeve Özelleştirme"
               >
                 <ProfileFrameAvatar
@@ -6049,7 +5434,7 @@ export default function FlappyElephantGame() {
                   suitId={activeEquipped.suit}
                   petId={activeEquipped.pet}
                   frameId={profileCustomization.frameId}
-                  size={26}
+                  size={24}
                   playerLevel={playerLvlProgress.level}
                   showLevelBadge={false}
                 />
@@ -6057,7 +5442,7 @@ export default function FlappyElephantGame() {
                   name={customDisplayName || user.displayName || 'Oyuncu'}
                   colorId={activeNameColor}
                   effectId={profileCustomization.nameEffectId}
-                  className="text-xs font-extrabold truncate max-w-[82px]"
+                  className="text-[11px] sm:text-xs font-extrabold truncate max-w-[60px] sm:max-w-[96px]"
                 />
                 <span className="text-[10px] font-mono-num font-bold text-cyan-300 shrink-0">
                   Sv.{playerLvlProgress.level}
@@ -6068,17 +5453,17 @@ export default function FlappyElephantGame() {
               <button
                 type="button"
                 onClick={() => setIsCreatorPanelOpen(true)}
-                className="min-h-[36px] px-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 touch-manipulation"
+                className="min-h-[36px] min-w-[36px] px-1.5 sm:px-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 touch-manipulation"
                 aria-label="Yapımcı Menüsü"
               >
-                <Crown className="w-3.5 h-3.5" />
-                <span>Yapımcı</span>
+                <Crown className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Yapımcı</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 text-xs font-mono-num">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 text-[11px] sm:text-xs font-mono-num rounded-xl bg-white/[0.06] border border-white/10">
               <span className={gameMode === 'leveled' ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
                 {gameMode === 'leveled' ? `Sv.${unlockedLevel}` : `R:${currentBest}`}
               </span>
@@ -6093,16 +5478,16 @@ export default function FlappyElephantGame() {
                   setAuthModalMode(user?.isGuest ? 'register' : 'login');
                   setIsAuthModalOpen(true);
                 }}
-                className="min-h-[40px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer touch-manipulation"
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer touch-manipulation rounded-xl shadow-sm"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
                 <span>{user?.isGuest ? 'Bağla' : 'Giriş'}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer touch-manipulation"
+                className="min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center text-slate-300 cursor-pointer touch-manipulation rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10"
                 aria-label="Hesaptan çıkış yap"
                 title="Çıkış Yap"
               >
@@ -6113,7 +5498,7 @@ export default function FlappyElephantGame() {
             <button
               type="button"
               onClick={toggleMute}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer touch-manipulation"
+              className="min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center text-slate-100 cursor-pointer touch-manipulation rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10"
               aria-label={isMuted ? 'Sesi aç' : 'Sesi kapat'}
             >
               {isMuted ? (
@@ -6155,7 +5540,9 @@ export default function FlappyElephantGame() {
                       ? 'flex-1 min-h-0 w-full flex flex-col p-2 pb-1.5 select-none overflow-hidden'
                       : isCustomizing
                         ? 'h-[35dvh] shrink-0 px-2 pt-2 pb-1 flex flex-col select-none overflow-hidden'
-                        : 'shrink-0 px-3 pt-2.5 pb-1 select-none'
+                        : isFerahUi
+                          ? 'shrink-0 px-3.5 pt-3 pb-1.5 select-none'
+                          : 'shrink-0 px-3 pt-2.5 pb-1 select-none'
                     : 'flex-1 min-h-0 flex flex-col bg-slate-950 select-none touch-manipulation overflow-hidden'
             }
           >
@@ -6186,9 +5573,9 @@ export default function FlappyElephantGame() {
                     ? 'rounded-none ring-0 shadow-none'
                     : isFullscreen || gameState !== 'TITLE_MENU' || isLandscape || isCustomizing
                       ? fittedStageSize
-                        ? 'rounded-2xl shadow-xl ring-1 ring-slate-700/70'
-                        : 'rounded-2xl w-full max-w-[min(100%,calc(100vh*860/540))] aspect-[860/540] shadow-xl ring-1 ring-slate-700/70'
-                      : 'w-full aspect-[860/540] rounded-2xl shadow-xl ring-1 ring-slate-700/70'
+                        ? 'rounded-3xl shadow-[0_18px_48px_-12px_rgba(0,0,0,0.75)] ring-1 ring-white/15'
+                        : 'rounded-3xl w-full max-w-[min(100%,calc(100vh*860/540))] aspect-[860/540] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.75)] ring-1 ring-white/15'
+                      : 'w-full aspect-[860/540] rounded-3xl shadow-[0_18px_48px_-12px_rgba(0,0,0,0.75)] ring-1 ring-white/15'
                 }`}
               >
                 <canvas
@@ -6206,34 +5593,38 @@ export default function FlappyElephantGame() {
                 {/* Preview Overlay Badges on TITLE_MENU */}
                 {gameState === 'TITLE_MENU' && !isFullscreen && (
                   <>
-                    <div className="pointer-events-none absolute top-2 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-700/80 text-[11px] font-bold text-slate-100">
+                    <div className="pointer-events-none absolute top-2 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-white/10 text-[11px] font-bold text-slate-100">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: currentBiome.badgeColor }}
                       />
                       <span>{currentBiome.name}</span>
                     </div>
-                    <div className="pointer-events-none absolute bottom-2 left-2.5 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-slate-700/70 text-[11px] font-semibold text-slate-200">
-                      <span>{BODY_TYPE_CONFIGS[activeBodyType].label} Fil</span>
-                      {upgrades.shieldCount > 0 && (
-                        <span className="text-sky-300 font-bold">· Kalkan {upgrades.shieldCount}</span>
-                      )}
-                      {upgrades.magnetLevel > 0 && (
-                        <span className="text-amber-300 font-bold">· Mık.{upgrades.magnetLevel}</span>
-                      )}
-                    </div>
-                    {!isCustomizing && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShopInitialTab('3d');
-                          setIsShopOpen(true);
-                        }}
-                        className="absolute bottom-2 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-extrabold shadow-md cursor-pointer touch-manipulation"
-                      >
-                        <Box className="w-3.5 h-3.5" />
-                        <span>3D Market</span>
-                      </button>
+                    {!isFerahUi && (
+                      <>
+                        <div className="pointer-events-none absolute bottom-2 left-2.5 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-slate-700/70 text-[11px] font-semibold text-slate-200">
+                          <span>{BODY_TYPE_CONFIGS[activeBodyType].label} Fil</span>
+                          {upgrades.shieldCount > 0 && (
+                            <span className="text-sky-300 font-bold">· Kalkan {upgrades.shieldCount}</span>
+                          )}
+                          {upgrades.magnetLevel > 0 && (
+                            <span className="text-amber-300 font-bold">· Mık.{upgrades.magnetLevel}</span>
+                          )}
+                        </div>
+                        {!isCustomizing && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShopInitialTab('3d');
+                              setIsShopOpen(true);
+                            }}
+                            className="absolute bottom-2 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-extrabold shadow-md cursor-pointer touch-manipulation"
+                          >
+                            <Box className="w-3.5 h-3.5" />
+                            <span>3D Market</span>
+                          </button>
+                        )}
+                      </>
                     )}
                   </>
                 )}
@@ -6689,14 +6080,30 @@ export default function FlappyElephantGame() {
 
       {/* Quick Tools below Live Preview when in Landscape Idle Menu */}
       {isLandscapeMenu && !isCustomizing && (
-        <div className="shrink-0 px-2 pb-2 pt-0.5 grid grid-cols-4 gap-1.5">
+        <div className={`shrink-0 px-2 pb-2 pt-0.5 grid gap-1.5 ${isFerahUi ? 'grid-cols-5' : 'grid-cols-4'}`}>
+          {isFerahUi && (
+            <button
+              type="button"
+              onClick={() => {
+                void refreshServerSeason();
+                setIsBattlePassOpen(true);
+              }}
+              className="relative min-h-[40px] flex items-center justify-center gap-1 py-1 px-1 text-amber-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-amber-400/50 hover:bg-white/[0.08]"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Pass</span>
+              {bpUnclaimedCount > 0 && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               setIsShopOpen(false);
               setIsSellOpen(true);
             }}
-            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
+            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-emerald-400/50 hover:bg-white/[0.08]"
           >
             <Tag className="w-3.5 h-3.5 shrink-0" />
             <span>Satış</span>
@@ -6704,7 +6111,7 @@ export default function FlappyElephantGame() {
           <button
             type="button"
             onClick={() => setIsSavedCharsOpen(true)}
-            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 text-indigo-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
+            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 text-indigo-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-indigo-400/50 hover:bg-white/[0.08]"
           >
             <Bookmark className="w-3.5 h-3.5 shrink-0" />
             <span>Setler</span>
@@ -6715,7 +6122,7 @@ export default function FlappyElephantGame() {
               setShopInitialTab('3d');
               setIsShopOpen(true);
             }}
-            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500/50 text-cyan-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
+            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 text-cyan-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-cyan-400/50 hover:bg-white/[0.08]"
           >
             <Box className="w-3.5 h-3.5 shrink-0" />
             <span>3D</span>
@@ -6723,7 +6130,7 @@ export default function FlappyElephantGame() {
           <button
             type="button"
             onClick={() => setIsSettingsOpen(true)}
-            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-sky-500/50 text-sky-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
+            className="min-h-[40px] flex items-center justify-center gap-1 py-1 px-1.5 text-sky-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-sky-400/50 hover:bg-white/[0.08]"
           >
             <SettingsIcon className="w-3.5 h-3.5 shrink-0" />
             <span>Ayarlar</span>
@@ -6735,401 +6142,700 @@ export default function FlappyElephantGame() {
       {/* Scrollable Mobile Setup & Thumb-Zone Actions on TITLE_MENU (hidden while customizing so sheet fits unobscured) */}
       {gameState === 'TITLE_MENU' && !isFullscreen && !isCustomizing && (
         <div className={isLandscape ? 'flex-1 min-w-0 h-full flex flex-col overflow-hidden' : 'flex-1 min-h-0 flex flex-col overflow-hidden'}>
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-3 pt-1.5 pb-2.5 flex flex-col gap-2">
-            {/* Game Mode Selector */}
-            <div>
-              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
-                <span>Oyun Modu</span>
-                <span className="text-slate-200 font-medium truncate max-w-[65%]">
-                  {GAME_MODE_CONFIGS[gameMode].description}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl">
-                {(['classic', 'leveled'] as GameMode[]).map((modeKey) => {
-                  const cfg = GAME_MODE_CONFIGS[modeKey];
-                  const active = gameMode === modeKey;
-                  return (
-                    <button
-                      key={modeKey}
-                      type="button"
-                      onClick={() => switchGameMode(modeKey)}
-                      className={`min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation ${
-                        active
-                          ? modeKey === 'leveled'
-                            ? 'bg-emerald-400 text-slate-950 shadow-sm'
-                            : 'bg-amber-400 text-slate-950 shadow-sm'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <span>{cfg.label}</span>
-                      {modeKey === 'leveled' && (
-                        <span
-                          className={`text-[10px] font-mono-num font-extrabold px-1.5 py-0.5 rounded ${
-                            active
-                              ? 'bg-emerald-950/20 text-emerald-950'
-                              : 'bg-emerald-500/20 text-emerald-300'
-                          }`}
-                        >
-                          Sv.{unlockedLevel}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Chapter & Level Picker when Seviyeli mode is active */}
-            {gameMode === 'leveled' && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-400/40">
-                  <button
-                    type="button"
-                    disabled={selectedLevel <= 1}
-                    onClick={() => setSelectedLevel((prev) => Math.max(1, prev - 1))}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
-                    aria-label="Önceki Seviye"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <div className="text-center min-w-0 flex-1">
-                    <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-amber-300 truncate">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: currentBiome.badgeColor }}
-                      />
-                      <span>
-                        Bölüm {currentLevelConfig.chapter}: {currentLevelConfig.chapterTitle}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="text-emerald-300">
-                        {currentLevelConfig.stageInChapter}/5
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center justify-center gap-1.5 text-xs font-extrabold text-emerald-300 truncate">
-                      <span>Sv.{selectedLevel} · {currentLevelConfig.title}</span>
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-extrabold border bg-slate-950/70 shrink-0"
-                        style={{
-                          color: currentLevelConfig.difficultyColor,
-                          borderColor: `${currentLevelConfig.difficultyColor}66`,
-                        }}
-                      >
-                        {currentLevelConfig.difficultyLabel}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-300 truncate">
-                      {currentLevelConfig.isBoss
-                        ? 'Direkt Boss Savaşı (Ücretsiz Kalkan)'
-                        : `${currentLevelConfig.targetPipes} Boru`}{' '}
-                      ·{' '}
-                      <span className="font-mono-num font-bold text-yellow-300">
-                        +{selectedLevel >= unlockedLevel ? currentLevelConfig.rewardPeanuts : currentLevelConfig.replayPeanuts}F
-                      </span>
-                      {selectedLevel >= unlockedLevel && currentLevelConfig.rewardCrateTier && (
-                        <span className="ml-1 text-cyan-300 font-bold">
-                          + {CRATE_TIER_CONFIGS[currentLevelConfig.rewardCrateTier].name}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={selectedLevel >= unlockedLevel}
-                    onClick={() => setSelectedLevel((prev) => Math.min(unlockedLevel, prev + 1))}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
-                    aria-label="Sonraki Seviye"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <ChapterIslandsStrip
-                  selectedLevel={selectedLevel}
-                  unlockedLevel={unlockedLevel}
-                  onSelectLevel={(lvl) => setSelectedLevel(lvl)}
-                  onOpenFullMap={() => setIsIslandsMapOpen(true)}
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setIsAchievementsOpen(true)}
-                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold transition-colors cursor-pointer touch-manipulation"
-                >
-                  <Award className="w-4 h-4 text-emerald-300" />
-                  <span>
-                    Seviyeli Başarımlar ({unlockedAchievements.length}/{LEVELED_ACHIEVEMENTS.length})
-                  </span>
-                </button>
-              </div>
-            )}
-
-            {/* Body Type & Difficulty Row (2 columns in landscape for compact layout) */}
-            <div className="grid grid-cols-1 landscape:grid-cols-2 gap-2">
-              <div>
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
-                  <span>
-                    Fil Yapısı{' '}
-                    <span className="text-[10px] text-slate-500">
-                      ({gameMode === 'leveled' ? 'Seviyelide Normal' : 'Klasik'})
-                    </span>
-                  </span>
-                  <span className="text-slate-200 font-medium">
-                    {BODY_TYPE_CONFIGS[activeBodyType].subtitle}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl">
-                  {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
-                    const cfg = BODY_TYPE_CONFIGS[bt];
-                    const active = activeBodyType === bt;
-                    const lockedInLeveled = gameMode === 'leveled' && bt !== 'normal';
+          {isFerahUi ? (
+            /* FERAH ARAYÜZ: Clean, spacious & uncluttered layout while keeping all controls 1 tap away */
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pt-3 pb-3 flex flex-col justify-between gap-3">
+              <div className="flex flex-col gap-2.5">
+                {/* Clean Mode Segmented Switcher */}
+                <div className="grid grid-cols-2 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                  {(['classic', 'leveled'] as GameMode[]).map((modeKey) => {
+                    const cfg = GAME_MODE_CONFIGS[modeKey];
+                    const active = gameMode === modeKey;
                     return (
                       <button
-                        key={bt}
+                        key={modeKey}
                         type="button"
-                        disabled={lockedInLeveled}
-                        onClick={() => setActiveBodyType(bt)}
-                        className={`min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors touch-manipulation ${
-                          lockedInLeveled
-                            ? 'text-slate-600 opacity-45 cursor-not-allowed'
-                            : active
-                              ? gameMode === 'leveled'
-                                ? 'bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
-                                : 'bg-sky-400 text-slate-950 shadow-sm cursor-pointer'
-                              : 'text-slate-300 hover:text-white cursor-pointer'
+                        onClick={() => switchGameMode(modeKey)}
+                        className={`min-h-[40px] py-1.5 px-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation rounded-xl ${
+                          active
+                            ? modeKey === 'leveled'
+                              ? 'bg-emerald-400 text-slate-950 shadow-sm'
+                              : 'bg-amber-400 text-slate-950 shadow-sm'
+                            : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        {cfg.label}
+                        <span>{cfg.label}</span>
+                        {modeKey === 'leveled' && (
+                          <span
+                            className={`text-[10px] font-mono-num font-extrabold px-1.5 py-0.5 rounded ${
+                              active
+                                ? 'bg-emerald-950/20 text-emerald-950'
+                                : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            Sv.{unlockedLevel}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Compact 1-Line Leveled Selector (with direct Map & Achievements buttons) */}
+                {gameMode === 'leveled' && (
+                  <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/35">
+                    <button
+                      type="button"
+                      disabled={selectedLevel <= 1}
+                      onClick={() => setSelectedLevel((prev) => Math.max(1, prev - 1))}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
+                      aria-label="Önceki Seviye"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="flex-1 min-w-0 text-center px-1">
+                      <div className="text-[11px] font-extrabold text-emerald-300 truncate">
+                        B{currentLevelConfig.chapter} · Sv.{selectedLevel} · {currentLevelConfig.title}
+                      </div>
+                      <div className="text-[10px] text-slate-300 truncate">
+                        {currentLevelConfig.isBoss ? 'Boss Savaşı' : `${currentLevelConfig.targetPipes} Boru`} ·{' '}
+                        <span className="font-mono-num font-bold text-yellow-300">
+                          +{selectedLevel >= unlockedLevel ? currentLevelConfig.rewardPeanuts : currentLevelConfig.replayPeanuts}F
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={selectedLevel >= unlockedLevel}
+                      onClick={() => setSelectedLevel((prev) => Math.min(unlockedLevel, prev + 1))}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
+                      aria-label="Sonraki Seviye"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsIslandsMapOpen(true)}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-cyan-300 cursor-pointer touch-manipulation"
+                      title="Adalar Haritası"
+                      aria-label="Adalar Haritası"
+                    >
+                      <MapIcon className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAchievementsOpen(true)}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-emerald-300 cursor-pointer touch-manipulation"
+                      title={`Başarımlar (${unlockedAchievements.length}/${LEVELED_ACHIEVEMENTS.length})`}
+                      aria-label="Başarımlar"
+                    >
+                      <Award className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Collapsible Clean Flight Setup Chip */}
+                <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setIsFerahFlightOptsOpen((prev) => !prev)}
+                    className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-xs text-slate-300 hover:text-white cursor-pointer touch-manipulation"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="font-semibold text-slate-200 truncate">
+                        {BODY_TYPE_CONFIGS[activeBodyType].label} Fil · {DIFFICULTY_CONFIGS[activeDifficulty].label}
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 shrink-0">
+                      <span>Ayarla</span>
+                      {isFerahFlightOptsOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  {isFerahFlightOptsOpen && (
+                    <div className="px-3 pb-3 pt-1 border-t border-white/[0.06] grid grid-cols-1 landscape:grid-cols-2 gap-2.5">
+                      <div>
+                        <div className="text-[10px] font-semibold text-slate-400 mb-1">Fil Yapısı</div>
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
+                          {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
+                            const cfg = BODY_TYPE_CONFIGS[bt];
+                            const active = activeBodyType === bt;
+                            const lockedInLeveled = gameMode === 'leveled' && bt !== 'normal';
+                            return (
+                              <button
+                                key={bt}
+                                type="button"
+                                disabled={lockedInLeveled}
+                                onClick={() => setActiveBodyType(bt)}
+                                className={`min-h-[36px] py-1 px-2 text-xs font-semibold transition-all touch-manipulation rounded-lg ${
+                                  lockedInLeveled
+                                    ? 'text-slate-600 opacity-45 cursor-not-allowed'
+                                    : active
+                                      ? gameMode === 'leveled'
+                                        ? 'bg-emerald-400 text-slate-950 cursor-pointer'
+                                        : 'bg-sky-400 text-slate-950 cursor-pointer'
+                                      : 'text-slate-300 hover:text-white cursor-pointer'
+                                }`}
+                              >
+                                {cfg.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] font-semibold text-slate-400 mb-1">Zorluk</div>
+                        {gameMode === 'leveled' ? (
+                          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
+                            {(['classic', 'turbo'] as const).map((diffKey) => {
+                              const cfg = DIFFICULTY_CONFIGS[diffKey];
+                              const isLocked = diffKey === 'turbo' && !isLeveledTurboUnlocked;
+                              const active = activeDifficulty === diffKey;
+                              return (
+                                <button
+                                  key={diffKey}
+                                  type="button"
+                                  disabled={isLocked}
+                                  onClick={() => {
+                                    if (isLocked) return;
+                                    leveledDifficultyRef.current = diffKey;
+                                    activeDifficultyRef.current = diffKey;
+                                    setLeveledDifficulty(diffKey);
+                                  }}
+                                  className={`min-h-[36px] py-1 px-2 text-xs font-semibold transition-all inline-flex items-center justify-center gap-1 touch-manipulation rounded-lg ${
+                                    isLocked
+                                      ? 'text-slate-500 opacity-60 cursor-not-allowed'
+                                      : active
+                                        ? 'bg-emerald-400 text-slate-950 cursor-pointer'
+                                        : 'text-slate-300 hover:text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {isLocked && <Lock className="w-3 h-3 shrink-0" />}
+                                  <span>{cfg.label}</span>
+                                  {diffKey === 'turbo' && (
+                                    <span className="text-[10px] font-extrabold">
+                                      {isLocked ? '10+' : '2x'}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
+                            {(['easy', 'classic', 'turbo'] as Difficulty[]).map((diffKey) => {
+                              const cfg = DIFFICULTY_CONFIGS[diffKey];
+                              const active = difficulty === diffKey;
+                              return (
+                                <button
+                                  key={diffKey}
+                                  type="button"
+                                  onClick={() => {
+                                    difficultyRef.current = diffKey;
+                                    activeDifficultyRef.current = diffKey;
+                                    setDifficulty(diffKey);
+                                  }}
+                                  className={`min-h-[36px] py-1 px-2 text-xs font-semibold transition-all cursor-pointer touch-manipulation rounded-lg ${
+                                    active
+                                      ? 'bg-amber-400 text-slate-950'
+                                      : 'text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {cfg.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Hero Center CTA with generous breathing space */}
+              <div className="my-auto flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => startGame()}
+                  className={`w-full min-h-[54px] py-3.5 px-6 rounded-2xl text-slate-950 font-display font-extrabold text-base transition-all cursor-pointer touch-manipulation inline-flex items-center justify-center gap-2 ${
+                    gameMode === 'leveled'
+                      ? 'bg-gradient-to-b from-emerald-300 to-emerald-400 hover:from-emerald-200 hover:to-emerald-300 border-b-4 border-emerald-600 active:translate-y-0.5 active:border-b-2 shadow-[0_12px_30px_-6px_rgba(16,185,129,0.45)]'
+                      : 'bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-b-4 border-amber-600 active:translate-y-0.5 active:border-b-2 shadow-[0_12px_30px_-6px_rgba(245,158,11,0.45)]'
+                  }`}
+                >
+                  <Play className="w-4 h-4 fill-current shrink-0" />
+                  <span>{gameMode === 'leveled' ? `Seviye ${selectedLevel}'e Başla` : 'Uçuşa Başla'}</span>
+                </button>
+              </div>
+
+              {/* Single Uncrowded Quick Tools Dock (Portrait only; Landscape has it under stage) */}
+              {!isLandscape && (
+                <div className="grid grid-cols-5 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void refreshServerSeason();
+                      setIsBattlePassOpen(true);
+                    }}
+                    className="relative min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-amber-300 text-[10px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-amber-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>Pass {bpLevelProgress.level}</span>
+                    {bpUnclaimedCount > 0 && (
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsShopOpen(false);
+                      setIsSellOpen(true);
+                    }}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-emerald-300 text-[10px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-emerald-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Tag className="w-4 h-4 shrink-0" />
+                    <span>Satış</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSavedCharsOpen(true)}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-indigo-300 text-[10px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-indigo-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Bookmark className="w-4 h-4 shrink-0" />
+                    <span>Setler</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShopInitialTab('3d');
+                      setIsShopOpen(true);
+                    }}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-cyan-300 text-[10px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-cyan-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Box className="w-4 h-4 shrink-0" />
+                    <span>3D</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSettingsOpen(true)}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-sky-300 text-[10px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-sky-400/50 hover:bg-white/[0.08]"
+                  >
+                    <SettingsIcon className="w-4 h-4 shrink-0" />
+                    <span>Ayarlar</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* NORMAL ARAYÜZ (Asıl Arayüz): Full feature panels ready on the start screen */
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-3 pt-1.5 pb-2.5 flex flex-col gap-2">
+              {/* Game Mode Selector */}
+              <div>
+                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
+                  <span>Oyun Modu</span>
+                  <span className="text-slate-200 font-medium truncate max-w-[65%]">
+                    {GAME_MODE_CONFIGS[gameMode].description}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                  {(['classic', 'leveled'] as GameMode[]).map((modeKey) => {
+                    const cfg = GAME_MODE_CONFIGS[modeKey];
+                    const active = gameMode === modeKey;
+                    return (
+                      <button
+                        key={modeKey}
+                        type="button"
+                        onClick={() => switchGameMode(modeKey)}
+                        className={`min-h-[40px] py-1.5 px-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation rounded-xl ${
+                          active
+                            ? modeKey === 'leveled'
+                              ? 'bg-emerald-400 text-slate-950 shadow-md'
+                              : 'bg-amber-400 text-slate-950 shadow-md'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <span>{cfg.label}</span>
+                        {modeKey === 'leveled' && (
+                          <span
+                            className={`text-[10px] font-mono-num font-extrabold px-1.5 py-0.5 rounded ${
+                              active
+                                ? 'bg-emerald-950/20 text-emerald-950'
+                                : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            Sv.{unlockedLevel}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
-                  <span>Zorluk</span>
-                  <span className="text-slate-200 font-medium">
-                    {gameMode === 'leveled' && !isLeveledTurboUnlocked
-                      ? '10. Sv sonrası Turbo'
-                      : DIFFICULTY_CONFIGS[activeDifficulty].description}
-                  </span>
+              {/* Chapter & Level Picker when Seviyeli mode is active */}
+              {gameMode === 'leveled' && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-400/40">
+                    <button
+                      type="button"
+                      disabled={selectedLevel <= 1}
+                      onClick={() => setSelectedLevel((prev) => Math.max(1, prev - 1))}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
+                      aria-label="Önceki Seviye"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="text-center min-w-0 flex-1">
+                      <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-amber-300 truncate">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: currentBiome.badgeColor }}
+                        />
+                        <span>
+                          Bölüm {currentLevelConfig.chapter}: {currentLevelConfig.chapterTitle}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-emerald-300">
+                          {currentLevelConfig.stageInChapter}/5
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-center gap-1.5 text-xs font-extrabold text-emerald-300 truncate">
+                        <span>Sv.{selectedLevel} · {currentLevelConfig.title}</span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-extrabold border bg-slate-950/70 shrink-0"
+                          style={{
+                            color: currentLevelConfig.difficultyColor,
+                            borderColor: `${currentLevelConfig.difficultyColor}66`,
+                          }}
+                        >
+                          {currentLevelConfig.difficultyLabel}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300 truncate">
+                        {currentLevelConfig.isBoss
+                          ? 'Direkt Boss Savaşı (Ücretsiz Kalkan)'
+                          : `${currentLevelConfig.targetPipes} Boru`}{' '}
+                        ·{' '}
+                        <span className="font-mono-num font-bold text-yellow-300">
+                          +{selectedLevel >= unlockedLevel ? currentLevelConfig.rewardPeanuts : currentLevelConfig.replayPeanuts}F
+                        </span>
+                        {selectedLevel >= unlockedLevel && currentLevelConfig.rewardCrateTier && (
+                          <span className="ml-1 text-cyan-300 font-bold">
+                            + {CRATE_TIER_CONFIGS[currentLevelConfig.rewardCrateTier].name}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={selectedLevel >= unlockedLevel}
+                      onClick={() => setSelectedLevel((prev) => Math.min(unlockedLevel, prev + 1))}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
+                      aria-label="Sonraki Seviye"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <ChapterIslandsStrip
+                    selectedLevel={selectedLevel}
+                    unlockedLevel={unlockedLevel}
+                    onSelectLevel={(lvl) => setSelectedLevel(lvl)}
+                    onOpenFullMap={() => setIsIslandsMapOpen(true)}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setIsAchievementsOpen(true)}
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <Award className="w-4 h-4 text-emerald-300" />
+                    <span>
+                      Seviyeli Başarımlar ({unlockedAchievements.length}/{LEVELED_ACHIEVEMENTS.length})
+                    </span>
+                  </button>
                 </div>
-                {gameMode === 'leveled' ? (
-                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl">
-                    {(['classic', 'turbo'] as const).map((diffKey) => {
-                      const cfg = DIFFICULTY_CONFIGS[diffKey];
-                      const isLocked = diffKey === 'turbo' && !isLeveledTurboUnlocked;
-                      const active = activeDifficulty === diffKey;
+              )}
+
+              {/* Body Type & Difficulty Row (2 columns in landscape for compact layout) */}
+              <div className="grid grid-cols-1 landscape:grid-cols-2 gap-2">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
+                    <span>
+                      Fil Yapısı{' '}
+                      <span className="text-[10px] text-slate-500">
+                        ({gameMode === 'leveled' ? 'Seviyelide Normal' : 'Klasik'})
+                      </span>
+                    </span>
+                    <span className="text-slate-200 font-medium">
+                      {BODY_TYPE_CONFIGS[activeBodyType].subtitle}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                    {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
+                      const cfg = BODY_TYPE_CONFIGS[bt];
+                      const active = activeBodyType === bt;
+                      const lockedInLeveled = gameMode === 'leveled' && bt !== 'normal';
                       return (
                         <button
-                          key={diffKey}
+                          key={bt}
                           type="button"
-                          disabled={isLocked}
-                          onClick={() => {
-                            if (isLocked) return;
-                            leveledDifficultyRef.current = diffKey;
-                            activeDifficultyRef.current = diffKey;
-                            setLeveledDifficulty(diffKey);
-                          }}
-                          className={`min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 touch-manipulation ${
-                            isLocked
-                              ? 'text-slate-500 opacity-60 cursor-not-allowed'
+                          disabled={lockedInLeveled}
+                          onClick={() => setActiveBodyType(bt)}
+                          className={`min-h-[40px] py-1.5 px-2 text-xs font-semibold transition-all touch-manipulation rounded-xl ${
+                            lockedInLeveled
+                              ? 'text-slate-600 opacity-45 cursor-not-allowed'
                               : active
-                                ? 'bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
+                                ? gameMode === 'leveled'
+                                  ? 'bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
+                                  : 'bg-sky-400 text-slate-950 shadow-sm cursor-pointer'
                                 : 'text-slate-300 hover:text-white cursor-pointer'
                           }`}
                         >
-                          {isLocked && <Lock className="w-3 h-3 shrink-0" />}
-                          <span>{cfg.label}</span>
-                          {diffKey === 'turbo' && (
-                            <span
-                              className={`text-[10px] font-extrabold ${
-                                isLocked
-                                  ? 'text-slate-400'
-                                  : active
-                                    ? 'text-rose-700'
-                                    : 'text-amber-300'
-                              }`}
-                            >
-                              {isLocked ? '10. Sv+' : '2x'}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl">
-                    {(['easy', 'classic', 'turbo'] as Difficulty[]).map((diffKey) => {
-                      const cfg = DIFFICULTY_CONFIGS[diffKey];
-                      const active = difficulty === diffKey;
-                      return (
-                        <button
-                          key={diffKey}
-                          type="button"
-                          onClick={() => {
-                            difficultyRef.current = diffKey;
-                            activeDifficultyRef.current = diffKey;
-                            setDifficulty(diffKey);
-                          }}
-                          className={`min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer touch-manipulation ${
-                            active
-                              ? 'bg-amber-400 text-slate-950 shadow-sm'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
                           {cfg.label}
-                          {diffKey === 'turbo' && (
-                            <span
-                              className={`ml-1 text-[10px] font-extrabold ${
-                                active ? 'text-rose-700' : 'text-amber-300'
-                              }`}
-                            >
-                              2x
-                            </span>
-                          )}
                         </button>
                       );
                     })}
                   </div>
-                )}
-              </div>
-            </div>
-
-            {/* Primary Thumb-Zone CTA */}
-            <button
-              type="button"
-              onClick={() => startGame()}
-              className={`w-full min-h-[48px] py-3 px-6 rounded-2xl active:scale-[0.98] text-slate-950 font-display font-extrabold text-base transition-all cursor-pointer shadow-lg touch-manipulation ${
-                gameMode === 'leveled'
-                  ? 'bg-emerald-400 hover:bg-emerald-300 shadow-emerald-500/20'
-                  : 'bg-amber-400 hover:bg-amber-300 shadow-amber-500/20'
-              }`}
-            >
-              {gameMode === 'leveled' ? `Seviye ${selectedLevel}'e Başla` : 'Uçuşa Başla'}
-            </button>
-
-            {/* Battle Pass Season Strip */}
-            <button
-              type="button"
-              onClick={() => {
-                void refreshServerSeason();
-                setIsBattlePassOpen(true);
-              }}
-              className="w-full rounded-xl bg-gradient-to-r from-amber-500/15 via-purple-500/15 to-slate-900 border border-amber-400/50 hover:border-amber-300 px-3 py-2 text-left transition-colors cursor-pointer touch-manipulation"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-amber-400/20 border border-amber-400/60 flex items-center justify-center shrink-0 text-amber-300">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-white truncate">
-                      <span>Battle Pass · {serverSeason.seasonName}</span>
-                      {battlePass.isPremium && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[9px] font-black">
-                          PREMİUM
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-amber-200/90 font-semibold">
-                      Seviye {bpLevelProgress.level}/50 · {bpDaysLeft} gün kaldı
-                    </div>
-                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {bpUnclaimedCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black animate-pulse">
-                      {bpUnclaimedCount} Hazır!
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
+                    <span>Zorluk</span>
+                    <span className="text-slate-200 font-medium">
+                      {gameMode === 'leveled' && !isLeveledTurboUnlocked
+                        ? '10. Sv sonrası Turbo'
+                        : DIFFICULTY_CONFIGS[activeDifficulty].description}
                     </span>
+                  </div>
+                  {gameMode === 'leveled' ? (
+                    <div className="grid grid-cols-2 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                      {(['classic', 'turbo'] as const).map((diffKey) => {
+                        const cfg = DIFFICULTY_CONFIGS[diffKey];
+                        const isLocked = diffKey === 'turbo' && !isLeveledTurboUnlocked;
+                        const active = activeDifficulty === diffKey;
+                        return (
+                          <button
+                            key={diffKey}
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() => {
+                              if (isLocked) return;
+                              leveledDifficultyRef.current = diffKey;
+                              activeDifficultyRef.current = diffKey;
+                              setLeveledDifficulty(diffKey);
+                            }}
+                            className={`min-h-[40px] py-1.5 px-2 text-xs font-semibold transition-all inline-flex items-center justify-center gap-1 touch-manipulation rounded-xl ${
+                              isLocked
+                                ? 'text-slate-500 opacity-60 cursor-not-allowed'
+                                : active
+                                  ? 'bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
+                                  : 'text-slate-300 hover:text-white cursor-pointer'
+                            }`}
+                          >
+                            {isLocked && <Lock className="w-3 h-3 shrink-0" />}
+                            <span>{cfg.label}</span>
+                            {diffKey === 'turbo' && (
+                              <span
+                                className={`text-[10px] font-extrabold ${
+                                  isLocked
+                                    ? 'text-slate-400'
+                                    : active
+                                      ? 'text-rose-700'
+                                      : 'text-amber-300'
+                                }`}
+                              >
+                                {isLocked ? '10. Sv+' : '2x'}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                      {(['easy', 'classic', 'turbo'] as Difficulty[]).map((diffKey) => {
+                        const cfg = DIFFICULTY_CONFIGS[diffKey];
+                        const active = difficulty === diffKey;
+                        return (
+                          <button
+                            key={diffKey}
+                            type="button"
+                            onClick={() => {
+                              difficultyRef.current = diffKey;
+                              activeDifficultyRef.current = diffKey;
+                              setDifficulty(diffKey);
+                            }}
+                            className={`min-h-[40px] py-1.5 px-2 text-xs font-semibold transition-all cursor-pointer touch-manipulation rounded-xl ${
+                              active
+                                ? 'bg-amber-400 text-slate-950 shadow-sm'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {cfg.label}
+                            {diffKey === 'turbo' && (
+                              <span
+                                className={`ml-1 text-[10px] font-extrabold ${
+                                  active ? 'text-rose-700' : 'text-amber-300'
+                                }`}
+                              >
+                                2x
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                  <ChevronRight className="w-4 h-4 text-amber-300" />
                 </div>
               </div>
-              <div className="mt-1.5 w-full h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-slate-700/80">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-300"
-                  style={{ width: `${bpLevelProgress.percent}%` }}
-                />
-              </div>
-            </button>
 
-            {/* Owned Inventory Summary Strip */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsSellOpen(false);
-                setShopInitialTab('cosmetics');
-                setIsShopOpen(true);
-              }}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/95 border border-slate-800 hover:border-amber-400/40 text-left transition-colors cursor-pointer touch-manipulation"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <ShoppingBag className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span className="text-[11px] font-bold text-slate-200 truncate">
-                  Eşyaların:{' '}
-                  <span className="font-mono-num text-amber-300">
-                    {ownershipSummary.ownedCollectibles}/{ownershipSummary.totalCollectibles}
+              {/* Primary Thumb-Zone CTA */}
+              <button
+                type="button"
+                onClick={() => startGame()}
+                className={`w-full min-h-[50px] py-3 px-6 rounded-2xl text-slate-950 font-display font-extrabold text-base transition-all cursor-pointer touch-manipulation inline-flex items-center justify-center gap-2 ${
+                  gameMode === 'leveled'
+                    ? 'bg-gradient-to-b from-emerald-300 to-emerald-400 hover:from-emerald-200 hover:to-emerald-300 border-b-4 border-emerald-600 active:translate-y-0.5 active:border-b-2 shadow-[0_10px_28px_-6px_rgba(16,185,129,0.45)]'
+                    : 'bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-b-4 border-amber-600 active:translate-y-0.5 active:border-b-2 shadow-[0_10px_28px_-6px_rgba(245,158,11,0.45)]'
+                }`}
+              >
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                <span>{gameMode === 'leveled' ? `Seviye ${selectedLevel}'e Başla` : 'Uçuşa Başla'}</span>
+              </button>
+
+              {/* Battle Pass Season Strip */}
+              <button
+                type="button"
+                onClick={() => {
+                  void refreshServerSeason();
+                  setIsBattlePassOpen(true);
+                }}
+                className="w-full px-3 py-2 text-left transition-colors cursor-pointer touch-manipulation rounded-2xl bg-gradient-to-r from-amber-500/12 via-slate-900/75 to-emerald-500/10 border border-amber-400/35 hover:border-amber-300/60 backdrop-blur-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-amber-400/20 border border-amber-400/60 flex items-center justify-center shrink-0 text-amber-300">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-white truncate">
+                        <span>Battle Pass · {serverSeason.seasonName}</span>
+                        {battlePass.isPremium && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[9px] font-black">
+                            PREMİUM
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-amber-200/90 font-semibold">
+                        Seviye {bpLevelProgress.level}/50 · {bpDaysLeft} gün kaldı
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {bpUnclaimedCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black animate-pulse">
+                        {bpUnclaimedCount} Hazır!
+                      </span>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-amber-300" />
+                  </div>
+                </div>
+                <div className="mt-1.5 w-full h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-slate-700/80">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-300"
+                    style={{ width: `${bpLevelProgress.percent}%` }}
+                  />
+                </div>
+              </button>
+
+              {/* Owned Inventory Summary Strip */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSellOpen(false);
+                  setShopInitialTab('cosmetics');
+                  setIsShopOpen(true);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.035] border border-white/10 hover:border-amber-400/35"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShoppingBag className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="text-[11px] font-bold text-slate-200 truncate">
+                    Eşyaların:{' '}
+                    <span className="font-mono-num text-amber-300">
+                      {ownershipSummary.ownedCollectibles}/{ownershipSummary.totalCollectibles}
+                    </span>
                   </span>
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono-num font-bold shrink-0">
-                <span className="text-cyan-300">Kasa: {totalCrates}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="text-fuchsia-300">İsim: {ownedNameColorCount}</span>
-              </div>
-            </button>
+                </div>
+                <div className="flex items-center gap-2 text-[10px] font-mono-num font-bold shrink-0">
+                  <span className="text-cyan-300">Kasa: {totalCrates}</span>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-fuchsia-300">İsim: {ownedNameColorCount}</span>
+                </div>
+              </button>
 
-            {/* Quick Mobile Tool Shortcuts (Portrait only; in Landscape they sit under the live preview) */}
-            {!isLandscape && (
-              <div className="grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsShopOpen(false);
-                    setIsSellOpen(true);
-                  }}
-                  className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
-                >
-                  <Tag className="w-4 h-4 shrink-0" />
-                  <span>Satış</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSavedCharsOpen(true)}
-                  className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 text-indigo-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
-                >
-                  <Bookmark className="w-4 h-4 shrink-0" />
-                  <span>Setler</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShopInitialTab('3d');
-                    setIsShopOpen(true);
-                  }}
-                  className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500/50 text-cyan-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
-                >
-                  <Box className="w-4 h-4 shrink-0" />
-                  <span>3D Market</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSettingsOpen(true)}
-                  className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-sky-500/50 text-sky-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation"
-                >
-                  <SettingsIcon className="w-4 h-4 shrink-0" />
-                  <span>Ayarlar</span>
-                </button>
-              </div>
-            )}
-          </div>
+              {/* Quick Mobile Tool Shortcuts (Portrait only; in Landscape they sit under the live preview) */}
+              {!isLandscape && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsShopOpen(false);
+                      setIsSellOpen(true);
+                    }}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-emerald-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Tag className="w-4 h-4 shrink-0" />
+                    <span>Satış</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSavedCharsOpen(true)}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-indigo-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-indigo-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Bookmark className="w-4 h-4 shrink-0" />
+                    <span>Setler</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShopInitialTab('3d');
+                      setIsShopOpen(true);
+                    }}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-cyan-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-cyan-400/50 hover:bg-white/[0.08]"
+                  >
+                    <Box className="w-4 h-4 shrink-0" />
+                    <span>3D Market</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSettingsOpen(true)}
+                    className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-sky-300 text-[11px] font-bold transition-colors cursor-pointer touch-manipulation rounded-2xl bg-white/[0.045] border border-white/10 hover:border-sky-400/50 hover:bg-white/[0.08]"
+                  >
+                    <SettingsIcon className="w-4 h-4 shrink-0" />
+                    <span>Ayarlar</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Native Mobile Bottom Navigation Bar */}
           <nav
             aria-label="Alt Mobil Menü"
-            className="shrink-0 bg-slate-900 border-t border-slate-800 px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] grid grid-cols-5 items-center z-20"
+            className={`shrink-0 grid grid-cols-5 items-center z-20 mx-2.5 mb-[max(0.45rem,env(safe-area-inset-bottom))] rounded-2xl backdrop-blur-xl px-1.5 py-1 ${
+              isFerahUi
+                ? 'bg-slate-900/65 border border-white/[0.07] shadow-[0_8px_24px_-8px_rgba(0,0,0,0.75)]'
+                : 'bg-slate-900/85 border border-white/10 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.8)]'
+            }`}
           >
             <button
               type="button"
@@ -7138,9 +6844,17 @@ export default function FlappyElephantGame() {
                 setIsSellOpen(false);
                 setIsDailyQuestsOpen(false);
                 setIsLeaderboardOpen(false);
+                setIsBattlePassOpen(false);
+                setProfileModalMode(null);
+                setIsSettingsOpen(false);
+                setIsAchievementsOpen(false);
+                setIsIslandsMapOpen(false);
+                setIsSavedCharsOpen(false);
               }}
-              className={`min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
-                !anyModalOpen ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
+                !anyModalOpen
+                  ? 'text-amber-300 bg-white/[0.08]'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Play className="w-5 h-5" />
@@ -7154,8 +6868,10 @@ export default function FlappyElephantGame() {
                 setShopInitialTab('market');
                 setIsShopOpen(true);
               }}
-              className={`min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
-                isShopOpen ? 'text-purple-400' : 'text-slate-400 hover:text-slate-200'
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
+                isShopOpen
+                  ? 'text-purple-300 bg-white/[0.08]'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <ShoppingBag className="w-5 h-5" />
@@ -7169,7 +6885,7 @@ export default function FlappyElephantGame() {
                 setShopInitialTab('crateInventory');
                 setIsShopOpen(true);
               }}
-              className={`relative min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
                 totalCrates > 0 ? 'text-cyan-300' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -7188,7 +6904,7 @@ export default function FlappyElephantGame() {
                 }
                 setIsDailyQuestsOpen(true);
               }}
-              className={`relative min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
                 isDailyQuestsOpen || questsUnclaimedCount > 0
                   ? 'text-emerald-300'
                   : 'text-slate-400 hover:text-slate-200'
@@ -7208,8 +6924,10 @@ export default function FlappyElephantGame() {
             <button
               type="button"
               onClick={() => setIsLeaderboardOpen(true)}
-              className={`min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
-                isLeaderboardOpen ? 'text-amber-300' : 'text-slate-400 hover:text-slate-200'
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
+                isLeaderboardOpen
+                  ? 'text-amber-300 bg-white/[0.08]'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Trophy className="w-5 h-5" />
@@ -7235,6 +6953,7 @@ export default function FlappyElephantGame() {
         equipped={activeEquipped}
         unlockedNameColors={unlockedNameColors}
         equippedNameColor={activeNameColor}
+        equippedNameEffectId={profileCustomization.nameEffectId}
         previewPlayerName={customDisplayName || user?.displayName || 'Uçan Fil'}
         upgrades={upgrades}
         crateInventory={crateInventory}
@@ -7282,8 +7001,11 @@ export default function FlappyElephantGame() {
         onTestSfx={() => soundEngine.playCrateUnlock()}
         graphicsQuality={graphicsQuality}
         onChangeGraphicsQuality={setGraphicsQuality}
+        uiTheme={uiTheme}
+        onChangeUiTheme={setUiTheme}
         playerName={customDisplayName || user?.displayName || 'Misafir Fil'}
         equippedNameColor={activeNameColor}
+        equippedNameEffectId={profileCustomization.nameEffectId}
         isGuest={!user || user.isGuest}
         onOpenGuestRename={() => setIsGuestNameModalOpen(true)}
         onOpenAuth={() => {
@@ -7349,6 +7071,7 @@ export default function FlappyElephantGame() {
         currentBodyType={activeBodyType}
         currentEquipped={activeEquipped}
         currentNameColorId={activeNameColor}
+        currentNameEffectId={profileCustomization.nameEffectId}
         previewPlayerName={customDisplayName || user?.displayName || 'Uçan Fil'}
         onSavePreset={handleSaveCharacterPreset}
         onLoadPreset={handleLoadCharacterPreset}
@@ -7594,7 +7317,7 @@ export default function FlappyElephantGame() {
               .map((a) => a.rewardProfileItemId!)
               .filter(Boolean);
             setUnlockedAchievements((prev) => {
-              const next = Array.from(new Set([...prev, ...secretIds])).slice(0, 80).sort();
+              const next = Array.from(new Set([...prev, ...secretIds])).slice(0, 120).sort();
               unlockedAchievementsRef.current = next;
               return next;
             });
@@ -7609,7 +7332,7 @@ export default function FlappyElephantGame() {
           }}
           onPreviewFx={triggerProfileFx}
           onAdvanceSeasonTest={async () => {
-            const nextSeason = await advanceServerSeasonForTest();
+            const nextSeason = await advanceServerSeasonForTest(serverSeasonRef.current.seasonNumber);
             serverSeasonRef.current = nextSeason;
             setServerSeason(nextSeason);
             setBattlePass((prev) => {

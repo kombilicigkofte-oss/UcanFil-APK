@@ -40,7 +40,7 @@ export const PLAYER_LEVEL_MILESTONE_REWARDS: PlayerLevelRewardInfo[] = [
   { level: 5, peanuts: 120, profileItemId: 'frame_lvl_5', label: 'Çerçeve: Savan Kıvılcımı + 120F' },
   { level: 7, peanuts: 140, profileItemId: 'title_lvl_5', label: 'Unvan: Çırak Pilot + 140F' },
   { level: 10, peanuts: 220, profileItemId: 'bg_lvl_10', label: 'Arka Plan: Gök Kubbe + 220F' },
-  { level: 15, peanuts: 350, profileItemId: 'frame_lvl_15', label: 'Çerçeve: Steam Siber Halka + 350F' },
+  { level: 15, peanuts: 350, profileItemId: 'frame_lvl_15', label: 'Çerçeve: Siber Halka + 350F' },
   { level: 18, peanuts: 380, profileItemId: 'title_lvl_15', label: 'Unvan: Göklerin Fatihi + 380F' },
   { level: 20, peanuts: 450, profileItemId: 'badge_lvl_20', label: 'Rozet: Kıdemli Fil + 450F' },
   { level: 25, peanuts: 600, label: '+600 Fıstık' },
@@ -83,7 +83,7 @@ export function getPlayerLevelProgress(totalXp: number): {
 }
 
 export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
-  // ================= STEAM-STYLE PROFILE FRAMES =================
+  // ================= ANIMATED PROFILE FRAMES =================
   {
     id: 'frame_default',
     category: 'profile_frame',
@@ -134,7 +134,7 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
     id: 'frame_bp_prem_1',
     category: 'profile_frame',
     name: 'Siber Neon Çerçeve',
-    description: 'Premium Pass Lv.1 — Steam tarzı dönen neon mavi-pembe ışık halkası.',
+    description: 'Premium Pass Lv.1 — Dönen neon mavi-pembe ışık halkası.',
     rarity: 'epic',
     cost: 0,
     unlockSource: 'battlepass',
@@ -146,7 +146,7 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
     id: 'frame_bp_prem_22',
     category: 'profile_frame',
     name: 'Kristal Prizma Çerçevesi',
-    description: 'Premium Pass Lv.22 — Dönen elmas prizma yansımalı Steam çerçeve.',
+    description: 'Premium Pass Lv.22 — Dönen elmas prizma yansımalı özel çerçeve.',
     rarity: 'legendary',
     cost: 0,
     unlockSource: 'battlepass',
@@ -158,7 +158,7 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
     id: 'frame_bp_prem_33',
     category: 'profile_frame',
     name: 'Ejderha Alevi Çerçevesi',
-    description: 'Premium Pass Lv.33 — Kor ve alev dalgalı özel Steam çerçevesi.',
+    description: 'Premium Pass Lv.33 — Kor ve alev dalgalı özel profil çerçevesi.',
     rarity: 'legendary',
     cost: 0,
     unlockSource: 'battlepass',
@@ -194,8 +194,8 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
   {
     id: 'frame_lvl_15',
     category: 'profile_frame',
-    name: 'Steam Siber Halka',
-    description: 'Oyuncu Sv.15 Ödülü — Çift eksenli dönen holografik Steam çerçeve.',
+    name: 'Siber Halka',
+    description: 'Oyuncu Sv.15 Ödülü — Çift eksenli dönen holografik avatar çerçevesi.',
     rarity: 'epic',
     cost: 0,
     unlockSource: 'level',
@@ -220,8 +220,8 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
   {
     id: 'frame_steam_sakura',
     category: 'profile_frame',
-    name: 'Sakura Esintisi (Steam)',
-    description: 'Mağaza Özel — Kiraz çiçeği pembe-inci dönen Steam çerçevesi.',
+    name: 'Sakura Esintisi',
+    description: 'Mağaza Özel — Kiraz çiçeği pembe-inci dönen avatar çerçevesi.',
     rarity: 'epic',
     cost: 280,
     unlockSource: 'shop',
@@ -232,7 +232,7 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
   {
     id: 'frame_steam_glitch',
     category: 'profile_frame',
-    name: 'Glitch Matrix (Steam)',
+    name: 'Glitch Matrix',
     description: 'Mağaza Özel — Dijital neon yeşil-camgöbeği glitch çerçevesi.',
     rarity: 'legendary',
     cost: 460,
@@ -244,7 +244,7 @@ export const PROFILE_ITEMS: ProfileCustomizationItem[] = [
   {
     id: 'frame_steam_void',
     category: 'profile_frame',
-    name: 'Hiçlik Tutulması (Steam)',
+    name: 'Hiçlik Tutulması',
     description: 'Mağaza Özel — Karanlık obsidyen & mor tutulma halkası.',
     rarity: 'mythic',
     cost: 750,

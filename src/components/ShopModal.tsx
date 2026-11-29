@@ -13,6 +13,7 @@ import {
   Search,
   Shield,
   Shirt,
+  ShoppingBag,
   Sparkles,
   X,
   Zap,
@@ -76,6 +77,7 @@ interface ShopModalProps {
   equipped: EquippedCosmetics;
   unlockedNameColors: string[];
   equippedNameColor: string;
+  equippedNameEffectId?: string;
   previewPlayerName: string;
   upgrades: UpgradesState;
   crateInventory: CrateInventoryState;
@@ -106,6 +108,7 @@ export default function ShopModal({
   equipped,
   unlockedNameColors,
   equippedNameColor,
+  equippedNameEffectId,
   previewPlayerName,
   upgrades,
   crateInventory,
@@ -454,35 +457,36 @@ export default function ShopModal({
               )}
           </div>
 
-          {/* Main Navigation Tabs (Single 5-Column Thumb Strip) */}
-          <div className="px-3 pt-2.5 pb-2 border-b border-slate-800/70 grid grid-cols-5 gap-1 shrink-0">
+          {/* Main Navigation Tabs (Stacked icon+label so 5 tabs never clip on 360px or landscape drawer) */}
+          <div className="px-2.5 sm:px-3 pt-2 pb-2 border-b border-slate-800/70 grid grid-cols-5 gap-1 shrink-0">
             <button
               type="button"
               onClick={() => selectShopTab('market')}
-              className={`min-h-[40px] px-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate touch-manipulation ${
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] leading-tight font-bold transition-colors cursor-pointer touch-manipulation ${
                 activeTab === 'market'
                   ? 'bg-amber-400 text-slate-950'
                   : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              Kutular
+              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+              <span>Kutular</span>
             </button>
             <button
               type="button"
               onClick={() => selectShopTab('3d')}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate touch-manipulation ${
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] leading-tight font-extrabold transition-colors cursor-pointer touch-manipulation ${
                 activeTab === '3d'
                   ? 'bg-cyan-400 text-slate-950'
                   : 'bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/25'
               }`}
             >
               <Box className="w-3.5 h-3.5 shrink-0" />
-              <span>3D Market</span>
+              <span>3D Vitrin</span>
             </button>
             <button
               type="button"
               onClick={() => selectShopTab('crateInventory')}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate touch-manipulation ${
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] leading-tight font-bold transition-colors cursor-pointer touch-manipulation ${
                 activeTab === 'crateInventory'
                   ? 'bg-cyan-400 text-slate-950'
                   : totalOwnedCrates > 0
@@ -490,37 +494,37 @@ export default function ShopModal({
                     : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              <Package className="w-3 h-3 shrink-0" />
+              <Package className="w-3.5 h-3.5 shrink-0" />
               <span>Çanta({totalOwnedCrates})</span>
             </button>
             <button
               type="button"
               onClick={() => selectShopTab('cosmetics')}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate touch-manipulation ${
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] leading-tight font-bold transition-colors cursor-pointer touch-manipulation ${
                 activeTab === 'cosmetics'
                   ? 'bg-purple-500 text-white'
                   : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              <Sparkles className="w-3 h-3 shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>Dolap({ownedCollectibleCount})</span>
             </button>
             <button
               type="button"
               onClick={() => selectShopTab('nameColors')}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate touch-manipulation ${
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] leading-tight font-bold transition-colors cursor-pointer touch-manipulation ${
                 activeTab === 'nameColors'
                   ? 'bg-rose-500 text-white'
                   : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              <Palette className="w-3 h-3 shrink-0" />
+              <Palette className="w-3.5 h-3.5 shrink-0" />
               <span>İsim({ownedNameColorCount})</span>
             </button>
           </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           {activeTab === '3d' ? (
             <Shop3DShowcase
               peanutBank={peanutBank}
@@ -1144,7 +1148,7 @@ export default function ShopModal({
 
               {/* Filter Bar (Özel & Siyah tabs placed right next to Kostüm!) */}
               <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-5 gap-1 p-1 bg-slate-800 rounded-lg">
+                <div className="grid grid-cols-2 min-[340px]:grid-cols-3 gap-1 p-1 bg-slate-800 rounded-lg">
                   {(
                     [
                       { key: 'all', label: `Tümü (${ownedCollectibleCount})` },
@@ -1468,6 +1472,7 @@ export default function ShopModal({
                   <StyledPlayerName
                     name={previewPlayerName || 'Uçan Fil'}
                     colorId={equippedNameColor}
+                    effectId={equippedNameEffectId}
                     className="text-base font-extrabold truncate block mt-0.5"
                   />
                 </div>
@@ -1478,7 +1483,7 @@ export default function ShopModal({
 
               {/* Tier Filter Bar */}
               <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-5 gap-1 p-1 bg-slate-800 rounded-lg">
+                <div className="flex flex-wrap gap-1 p-1 bg-slate-800 rounded-lg">
                   {(
                     [
                       { key: 'all', label: 'Tümü' },
@@ -1492,7 +1497,7 @@ export default function ShopModal({
                       key={tier.key}
                       type="button"
                       onClick={() => setNameTierFilter(tier.key)}
-                      className={`py-1.5 px-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer text-center truncate ${
+                      className={`flex-1 min-w-[68px] py-1.5 px-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer text-center whitespace-nowrap ${
                         nameTierFilter === tier.key
                           ? 'bg-rose-500 text-white'
                           : 'text-slate-300 hover:text-white'
@@ -1571,6 +1576,7 @@ export default function ShopModal({
                           <StyledPlayerName
                             name={previewPlayerName || 'Uçan Fil'}
                             colorId={item.id}
+                            effectId={equippedNameEffectId}
                             className="text-sm font-extrabold truncate block"
                           />
                         </div>

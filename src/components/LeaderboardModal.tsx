@@ -310,39 +310,45 @@ export default function LeaderboardModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[540px] landscape:max-w-[min(95vw,740px)] h-[90dvh] landscape:h-[92dvh] bg-slate-900 border-t border-x landscape:border border-slate-700/80 rounded-t-3xl landscape:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-[540px] landscape:max-w-[min(96vw,880px)] h-[90dvh] landscape:h-[min(92dvh,640px)] bg-slate-900 border-t border-x landscape:border border-slate-700/80 rounded-t-3xl landscape:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
       >
         <div className="shrink-0 pt-2 pb-0.5 flex justify-center landscape:hidden">
           <span className="w-10 h-1 rounded-full bg-slate-600" aria-hidden="true" />
         </div>
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <Trophy className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-extrabold text-white">Savan Sıralaması & Arkadaşlar</h2>
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 landscape:py-2 border-b border-slate-800">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Trophy className="w-5 h-5 text-amber-400 shrink-0" />
+            <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
+              Savan Sıralaması & Arkadaşlar
+            </h2>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer touch-manipulation"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer touch-manipulation shrink-0"
             aria-label="Sıralamayı kapat"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Auth Status & Safe Nickname Bar */}
-        <div className="px-5 py-3.5 bg-slate-800/50 border-b border-slate-800 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {user ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <StyledPlayerName
-                  name={customDisplayName || user.displayName || 'Oyuncu'}
-                  colorId={equippedNameColor}
-                  effectId={equippedNameEffectId}
-                  className="text-sm font-extrabold"
-                />
+        {/* Main Split Container (Stacked on Portrait, Side-by-Side on Landscape) */}
+        <div className="flex-1 min-h-0 flex flex-col landscape:flex-row overflow-hidden">
+          {/* Controls Column */}
+          <div className="shrink-0 landscape:w-[270px] lg:landscape:w-[300px] landscape:border-r landscape:border-slate-800 landscape:overflow-y-auto flex flex-col">
+            {/* Auth Status & Safe Nickname Bar */}
+            <div className="px-4 sm:px-5 landscape:px-3.5 py-2.5 landscape:py-3 bg-slate-800/50 border-b border-slate-800 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {user ? (
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <StyledPlayerName
+                      name={customDisplayName || user.displayName || 'Oyuncu'}
+                      colorId={equippedNameColor}
+                      effectId={equippedNameEffectId}
+                      className="text-sm font-extrabold"
+                    />
                 <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-amber-400/40 text-[10px] font-mono-num font-bold text-amber-300">
                   Sv.{playerLevel}
                 </span>
@@ -418,7 +424,7 @@ export default function LeaderboardModal({
 
           {user && (
             <form onSubmit={handleNameSubmit} className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col min-[380px]:flex-row items-stretch min-[380px]:items-center gap-2">
                 <input
                   type="text"
                   maxLength={30}
@@ -430,12 +436,12 @@ export default function LeaderboardModal({
                     setNameSavedMsg(null);
                   }}
                   placeholder="Sıralamada görünecek ismin..."
-                  className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50 disabled:cursor-not-allowed"
                 />
                 <button
                   type="submit"
                   disabled={savingName || isRenameLocked || !canAffordRename}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-[38px] inline-flex items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
                 >
                   {isRenameLocked && <Lock className="w-3 h-3" />}
                   <span>
@@ -477,12 +483,12 @@ export default function LeaderboardModal({
         </div>
 
         {/* Game Mode Tabs + Difficulty Filter */}
-        <div className="px-5 pt-3 pb-2 flex flex-col gap-2.5 border-b border-slate-800/70">
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-800 rounded-xl">
+        <div className="px-4 sm:px-5 landscape:px-3.5 pt-2.5 pb-2 flex flex-col gap-2 border-b border-slate-800/70">
+          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-800 rounded-xl">
             <button
               type="button"
               onClick={() => setModeTab('classic')}
-              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer truncate ${
+              className={`min-h-[38px] py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer truncate touch-manipulation ${
                 modeTab === 'classic'
                   ? 'bg-amber-400 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white'
@@ -493,7 +499,7 @@ export default function LeaderboardModal({
             <button
               type="button"
               onClick={() => setModeTab('leveled')}
-              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer truncate ${
+              className={`min-h-[38px] py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer truncate touch-manipulation ${
                 modeTab === 'leveled'
                   ? 'bg-emerald-400 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white'
@@ -504,14 +510,14 @@ export default function LeaderboardModal({
             <button
               type="button"
               onClick={() => setModeTab('friends')}
-              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 truncate ${
+              className={`min-h-[38px] py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 truncate touch-manipulation ${
                 modeTab === 'friends'
                   ? 'bg-sky-400 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>Arkadaşlar ({friends.length})</span>
+              <span className="truncate">Arkadaş ({friends.length})</span>
             </button>
           </div>
 
@@ -536,9 +542,10 @@ export default function LeaderboardModal({
             </div>
           )}
         </div>
+          </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 pb-5 pt-3">
+        {/* Player List Body */}
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto px-4 sm:px-5 landscape:px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2.5 sm:pt-3">
           {modeTab === 'friends' ? (
             <div className="flex flex-col gap-4">
               {/* Friend Search / Add Box */}
@@ -961,6 +968,7 @@ export default function LeaderboardModal({
               })}
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

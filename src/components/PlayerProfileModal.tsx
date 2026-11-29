@@ -2,12 +2,19 @@ import React, { useMemo, useState } from 'react';
 import {
   Award,
   Check,
+  Compass,
   Copy,
   Crown,
+  Eye,
+  Feather,
+  Gem,
   Gift,
   Lock,
+  Medal,
   Palette,
+  Shield,
   Sparkles,
+  Star,
   Trophy,
   UserCheck,
   UserPlus,
@@ -20,7 +27,6 @@ import {
   PROFILE_CATEGORY_LABELS,
   PROFILE_ITEMS,
   PROFILE_ITEM_BY_ID,
-  PROFILE_RARITY_BADGE,
   getPlayerLevelProgress,
 } from '../data/profileCustomization';
 import {
@@ -105,6 +111,154 @@ const EDIT_CATEGORIES: ProfileItemCategory[] = [
   'entry_anim',
   'win_anim',
 ];
+
+const RARITY_DOT_COLOR: Record<ProfileCustomizationItem['rarity'], string> = {
+  common: '#94A3B8',
+  rare: '#38BDF8',
+  epic: '#C084FC',
+  legendary: '#FACC15',
+  mythic: '#FB7185',
+};
+
+function ProfileItemPreviewVisual({
+  item,
+  selfBodyType,
+  selfEquipped,
+}: {
+  item: ProfileCustomizationItem;
+  selfBodyType: BodyType;
+  selfEquipped: PlayerProfileModalProps['selfEquipped'];
+}) {
+  const rarityDot = RARITY_DOT_COLOR[item.rarity] || '#94A3B8';
+
+  return (
+    <div className="relative w-full h-16 rounded-xl bg-slate-950/75 border border-white/10 flex items-center justify-center p-2 overflow-hidden">
+      <span
+        className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full z-10 ring-1 ring-slate-950/80"
+        style={{ backgroundColor: rarityDot }}
+        aria-hidden="true"
+      />
+
+      {item.category === 'profile_frame' && (
+        <ProfileFrameAvatar
+          bodyType={selfBodyType}
+          skinId={selfEquipped.skinId}
+          hatId={selfEquipped.hatId}
+          glassesId={selfEquipped.glassesId}
+          suitId={selfEquipped.suitId}
+          petId={selfEquipped.petId}
+          frameId={item.id}
+          size={40}
+        />
+      )}
+
+      {item.category === 'profile_bg' && (
+        <div
+          className={`w-full h-full rounded-lg border border-white/20 relative overflow-hidden ${
+            item.animated ? 'profile-bg-animated' : ''
+          }`}
+          style={{ background: item.gradient || item.previewColor }}
+        >
+          <div className="absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-slate-950/75 to-transparent" />
+          <div className="absolute bottom-1.5 left-2 right-2 flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded bg-slate-950/70 border border-white/30" />
+            <span className="h-1.5 flex-1 rounded-full bg-white/50" />
+          </div>
+        </div>
+      )}
+
+      {item.category === 'profile_badge' && (() => {
+        const IconComp = (() => {
+          switch (item.badgeIcon) {
+            case 'compass':
+              return Compass;
+            case 'star':
+              return Star;
+            case 'feather':
+              return Feather;
+            case 'shield':
+              return Shield;
+            case 'gem':
+              return Gem;
+            case 'medal':
+              return Medal;
+            case 'eye':
+              return Eye;
+            default:
+              return Award;
+          }
+        })();
+        return (
+          <div
+            className="w-11 h-11 rounded-xl bg-slate-900 border-2 flex items-center justify-center shadow"
+            style={{
+              borderColor: item.previewColor,
+              boxShadow: `0 0 10px ${item.previewColor}40`,
+            }}
+          >
+            <IconComp className="w-5 h-5" style={{ color: item.previewColor }} />
+          </div>
+        );
+      })()}
+
+      {item.category === 'title' && (
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold border max-w-full ${
+            item.animated ? 'avatar-frame-pulse' : ''
+          }`}
+          style={{
+            borderColor: `${item.previewColor}88`,
+            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+            color: item.previewColor,
+          }}
+        >
+          <Crown className="w-3 h-3 shrink-0" />
+          <span className="truncate">{item.name}</span>
+        </span>
+      )}
+
+      {item.category === 'name_effect' && (
+        <StyledPlayerName
+          name="Uçan Fil"
+          colorId="name_default"
+          effectId={item.id}
+          className="text-sm font-black text-white"
+        />
+      )}
+
+      {item.category === 'score_effect' && (
+        <div
+          className="w-full h-full rounded-lg flex items-center justify-center"
+          style={{
+            background: `radial-gradient(circle, ${item.previewColor}22 0%, transparent 75%)`,
+          }}
+        >
+          <span
+            className="text-xl font-black font-mono-num"
+            style={{ color: item.previewColor, textShadow: `0 0 10px ${item.previewColor}` }}
+          >
+            +1
+          </span>
+        </div>
+      )}
+
+      {(item.category === 'entry_anim' || item.category === 'win_anim') && (
+        <div
+          className="w-full h-full rounded-lg flex items-center justify-center"
+          style={{
+            background: `radial-gradient(circle, ${item.previewColor}28 0%, transparent 75%)`,
+          }}
+        >
+          {item.category === 'win_anim' ? (
+            <Trophy className="w-6 h-6" style={{ color: item.previewColor }} />
+          ) : (
+            <Sparkles className="w-6 h-6" style={{ color: item.previewColor }} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function PlayerProfileModal({
   isOpen,
@@ -251,274 +405,301 @@ export default function PlayerProfileModal({
     setTimeout(() => setCopiedUid(false), 1800);
   };
 
+  const renderHeroCard = (compact: boolean) => (
+    <div
+      className={`relative rounded-2xl border border-white/15 overflow-hidden shadow-md ${
+        compact ? 'px-3 py-2.5' : 'p-3.5'
+      } ${bgDef?.animated ? 'profile-bg-animated' : ''}`}
+      style={{
+        background:
+          bgDef?.gradient ||
+          'linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #020617 100%)',
+      }}
+    >
+      <div className="absolute inset-0 bg-slate-950/35 pointer-events-none" />
+
+      <div className={`relative z-10 flex items-center ${compact ? 'gap-2.5' : 'gap-3'} min-w-0`}>
+        <ProfileFrameAvatar
+          bodyType={target.bodyType}
+          skinId={target.skinId}
+          hatId={target.hatId}
+          glassesId={target.glassesId}
+          suitId={target.suitId}
+          petId={target.petId}
+          frameId={target.frameId}
+          size={compact ? 46 : 58}
+          playerLevel={target.levelInfo.level}
+          showLevelBadge
+        />
+
+        <div className="min-w-0 flex-1 flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <StyledPlayerName
+                name={target.displayName}
+                colorId={target.nameColorId}
+                effectId={target.nameEffectId}
+                className={`${compact ? 'text-sm' : 'text-base lg:text-lg'} font-black truncate`}
+              />
+              {target.isCreator && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold text-amber-300 bg-amber-500/25 border border-amber-400/60 px-1.5 py-0.5 rounded shrink-0">
+                  <Crown className="w-2.5 h-2.5" />
+                  <span>Yapımcı</span>
+                </span>
+              )}
+            </div>
+
+            {target.uid && (
+              <button
+                type="button"
+                onClick={handleCopyUid}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/65 border border-white/15 text-[10px] text-slate-300 hover:text-white cursor-pointer shrink-0"
+                title="Arkadaş kodu (UID) kopyala"
+              >
+                {copiedUid ? (
+                  <Check className="w-2.5 h-2.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-2.5 h-2.5" />
+                )}
+                <span className="font-mono-num">{target.uid.slice(0, 6)}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
+            <span className="px-1.5 py-0.5 rounded bg-slate-950/75 border border-amber-400/40 text-[10px] font-mono-num font-bold text-amber-300">
+              Sv.{target.levelInfo.level}
+            </span>
+            {!compact && (
+              <span className="text-[10px] text-slate-200/85 px-1">
+                {BODY_TYPE_CONFIGS[target.bodyType]?.label || 'Normal'}
+              </span>
+            )}
+            <ProfileTitlePill titleId={target.titleId} />
+            <ProfileBadgePill badgeId={target.badgeId} />
+          </div>
+        </div>
+      </div>
+
+      {/* Slim XP Progress Bar */}
+      <div className={`relative z-10 ${compact ? 'mt-2' : 'mt-3'} flex items-center gap-2`}>
+        <div className="flex-1 h-1.5 rounded-full bg-slate-950/85 border border-white/15 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-300"
+            style={{ width: `${target.levelInfo.percent}%` }}
+          />
+        </div>
+        <span className="text-[10px] font-mono-num font-bold text-amber-300 shrink-0">
+          {target.levelInfo.progressInLevel}/{target.levelInfo.neededInLevel} XP
+        </span>
+      </div>
+    </div>
+  );
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 flex items-end landscape:items-center justify-center landscape:p-3 overscroll-contain"
+      className="fixed inset-0 z-50 bg-slate-950/88 flex items-end landscape:items-center justify-center landscape:p-3 overscroll-contain"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[540px] landscape:max-w-[min(95vw,760px)] h-[91dvh] landscape:max-h-[92dvh] bg-slate-900 border-t border-x landscape:border border-slate-700/80 rounded-t-3xl landscape:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-[540px] landscape:max-w-[min(95vw,920px)] h-[92dvh] landscape:h-[min(90dvh,640px)] bg-slate-900 border-t border-x landscape:border border-slate-700/80 rounded-t-3xl landscape:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
       >
+        {/* Drag handle in portrait */}
         <div className="shrink-0 pt-2 pb-0.5 flex justify-center bg-slate-900 landscape:hidden">
           <span className="w-10 h-1 rounded-full bg-slate-600" aria-hidden="true" />
         </div>
 
-        {/* Profile Hero Banner with Custom Animated Background + Steam Frame */}
-        <div
-          className={`relative px-5 pt-4 pb-5 border-b border-slate-800 overflow-hidden ${
-            bgDef?.animated ? 'profile-bg-animated' : ''
-          }`}
-          style={{
-            background:
-              bgDef?.gradient ||
-              'linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #020617 100%)',
-          }}
-        >
-          <div className="absolute inset-0 bg-slate-950/35 pointer-events-none" />
+        {/* Slim Sticky Modal Header */}
+        <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-800 bg-slate-900/95">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+              {isInspectingOther ? `${target.displayName} Profili` : 'Profil Özelleştirme'}
+            </h2>
+          </div>
 
-          <div className="relative z-10 flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <ProfileFrameAvatar
-                bodyType={target.bodyType}
-                skinId={target.skinId}
-                hatId={target.hatId}
-                glassesId={target.glassesId}
-                suitId={target.suitId}
-                petId={target.petId}
-                frameId={target.frameId}
-                size={68}
-                playerLevel={target.levelInfo.level}
-                showLevelBadge
-              />
-
-              <div className="min-w-0 flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <StyledPlayerName
-                    name={target.displayName}
-                    colorId={target.nameColorId}
-                    effectId={target.nameEffectId}
-                    className="text-lg font-black truncate"
-                  />
-                  {target.isCreator && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-300 bg-amber-500/25 border border-amber-400/60 px-2 py-0.5 rounded-md">
-                      <Crown className="w-3 h-3" />
-                      Yapımcı
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <ProfileTitlePill titleId={target.titleId} />
-                  <ProfileBadgePill badgeId={target.badgeId} />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-200/90 mt-0.5">
-                  <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-amber-400/40 font-mono-num font-bold text-amber-300">
-                    Oyuncu Sv. {target.levelInfo.level}
-                  </span>
-                  <span className="text-slate-200/80">
-                    {BODY_TYPE_CONFIGS[target.bodyType]?.label || 'Normal'} Fil
-                  </span>
-                  {target.uid && (
-                    <button
-                      type="button"
-                      onClick={handleCopyUid}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/65 border border-slate-700/80 text-[10px] text-slate-300 hover:text-white cursor-pointer"
-                      title="Arkadaş kodu (UID) kopyala"
-                    >
-                      {copiedUid ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
-                      <span className="font-mono-num">{target.uid.slice(0, 8)}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
+          <div className="flex items-center gap-2 shrink-0">
+            {!isInspectingOther && (
+              <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-mono-num font-bold text-yellow-300">
+                {selfPeanutBank.toLocaleString('tr-TR')}F
+              </span>
+            )}
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-950/70 hover:bg-slate-800 text-slate-200 transition-colors cursor-pointer shrink-0"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer touch-manipulation"
               aria-label="Profili kapat"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
-
-          {/* XP Progress Bar */}
-          <div className="relative z-10 mt-3.5">
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-200 mb-1">
-              <span>Seviye İlerlemesi</span>
-              <span className="font-mono-num text-amber-300">
-                {target.levelInfo.progressInLevel} / {target.levelInfo.neededInLevel} XP
-              </span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-slate-950/80 border border-white/15 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-300"
-                style={{ width: `${target.levelInfo.percent}%` }}
-              />
-            </div>
-          </div>
         </div>
 
-        {/* Inspect Mode vs Self Edit Mode */}
+        {/* Body */}
         {isInspectingOther ? (
-          <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4">
-            {/* Stat Comparison Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-xl bg-slate-800/75 border border-slate-700/80">
-                <div className="text-[11px] text-slate-400 font-semibold">Klasik En İyi Skor</div>
-                <div className="text-xl font-black font-mono-num text-amber-300 mt-0.5">
-                  {target.bestScore}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-1">
-                  Senin Rekorun: <span className="font-mono-num text-white">{selfBestClassicScore}</span>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-slate-800/75 border border-slate-700/80">
-                <div className="text-[11px] text-slate-400 font-semibold">Seviyeli Mod</div>
-                <div className="text-xl font-black font-mono-num text-emerald-300 mt-0.5">
-                  Sv. {target.maxLevel}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-1">
-                  Senin Seviyen: <span className="font-mono-num text-white">Sv. {selfMaxLeveledLevel}</span>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-slate-800/75 border border-slate-700/80 col-span-2 sm:col-span-1">
-                <div className="text-[11px] text-slate-400 font-semibold">Oyuncu Seviyesi</div>
-                <div className="text-xl font-black font-mono-num text-sky-300 mt-0.5">
-                  Sv. {target.levelInfo.level}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-1">
-                  Senin Seviyen:{' '}
-                  <span className="font-mono-num text-white">
-                    Sv. {getPlayerLevelProgress(selfPlayerXp).level}
-                  </span>
-                </div>
-              </div>
+          <div className="flex-1 min-h-0 flex flex-col landscape:flex-row overflow-y-auto landscape:overflow-hidden">
+            {/* Inspect Left/Top Hero */}
+            <div className="shrink-0 landscape:w-[270px] lg:w-[310px] p-3.5 sm:p-4 landscape:border-r border-b landscape:border-b-0 border-slate-800 landscape:overflow-y-auto">
+              {renderHeroCard(false)}
             </div>
 
-            {/* Active Cosmetic Loadout Summary */}
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700/70 flex flex-col gap-2">
-              <div className="text-xs font-extrabold text-slate-300 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>Profil Donanımı</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                <div className="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <span className="text-slate-400">Çerçeve: </span>
-                  <span className="font-bold text-white">
-                    {PROFILE_ITEM_BY_ID[target.frameId]?.name || 'Klasik'}
-                  </span>
+            {/* Inspect Details */}
+            <div className="flex-1 min-h-0 landscape:overflow-y-auto p-3.5 sm:p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-3">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-800/75 border border-slate-700/80 text-center">
+                  <div className="text-[10px] text-slate-400">Klasik</div>
+                  <div className="text-base font-black font-mono-num text-amber-300">
+                    {target.bestScore}
+                  </div>
                 </div>
-                <div className="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <span className="text-slate-400">Arka Plan: </span>
-                  <span className="font-bold text-white">
-                    {PROFILE_ITEM_BY_ID[target.bgId]?.name || 'Gece Gökyüzü'}
-                  </span>
+                <div className="p-2.5 rounded-xl bg-slate-800/75 border border-slate-700/80 text-center">
+                  <div className="text-[10px] text-slate-400">Seviyeli</div>
+                  <div className="text-base font-black font-mono-num text-emerald-300">
+                    Sv.{target.maxLevel}
+                  </div>
                 </div>
-                <div className="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <span className="text-slate-400">İsim Rengi: </span>
-                  <span className="font-bold text-white">
-                    {NAME_COLOR_BY_ID[target.nameColorId]?.name || 'Klasik Beyaz'}
-                  </span>
-                </div>
-                <div className="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <span className="text-slate-400">Unvan: </span>
-                  <span className="font-bold text-white">
-                    {PROFILE_ITEM_BY_ID[target.titleId]?.name || 'Yok'}
-                  </span>
+                <div className="p-2.5 rounded-xl bg-slate-800/75 border border-slate-700/80 text-center">
+                  <div className="text-[10px] text-slate-400">Seviye</div>
+                  <div className="text-base font-black font-mono-num text-sky-300">
+                    Sv.{target.levelInfo.level}
+                  </div>
                 </div>
               </div>
+
+              <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700/70 flex flex-col gap-2">
+                <div className="text-xs font-extrabold text-slate-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Profil Donanımı</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="px-2.5 py-2 rounded-lg bg-slate-900/70 border border-slate-800 truncate">
+                    <span className="text-slate-400">Çerçeve: </span>
+                    <span className="font-bold text-white">
+                      {PROFILE_ITEM_BY_ID[target.frameId]?.name || 'Klasik'}
+                    </span>
+                  </div>
+                  <div className="px-2.5 py-2 rounded-lg bg-slate-900/70 border border-slate-800 truncate">
+                    <span className="text-slate-400">Arka Plan: </span>
+                    <span className="font-bold text-white">
+                      {PROFILE_ITEM_BY_ID[target.bgId]?.name || 'Gece'}
+                    </span>
+                  </div>
+                  <div className="px-2.5 py-2 rounded-lg bg-slate-900/70 border border-slate-800 truncate">
+                    <span className="text-slate-400">İsim: </span>
+                    <span className="font-bold text-white">
+                      {NAME_COLOR_BY_ID[target.nameColorId]?.name || 'Klasik'}
+                    </span>
+                  </div>
+                  <div className="px-2.5 py-2 rounded-lg bg-slate-900/70 border border-slate-800 truncate">
+                    <span className="text-slate-400">Unvan: </span>
+                    <span className="font-bold text-white">
+                      {PROFILE_ITEM_BY_ID[target.titleId]?.name || 'Yok'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {(onAddFriend || onRemoveFriend) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-800/75 border border-slate-700">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-extrabold text-white">
+                      {isFriend ? 'Arkadaş Listende' : 'Arkadaş Olarak Ekle'}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {isFriend
+                        ? 'Arkadaşlar sekmesinden skorlarını takip edebilirsin.'
+                        : 'Özel rekabet tablosunda yarışmak için ekle!'}
+                    </div>
+                  </div>
+                  {isFriend ? (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveFriend?.(target.uid)}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-extrabold cursor-pointer"
+                    >
+                      <UserX className="w-4 h-4" />
+                      <span>Çıkar</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onAddFriend?.(target.uid, target.displayName)}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>Arkadaş Ekle</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-
-            {/* Friend Action */}
-            {(onAddFriend || onRemoveFriend) && (
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-slate-800/75 border border-slate-700">
-                <div>
-                  <div className="text-sm font-extrabold text-white">
-                    {isFriend ? 'Arkadaş Listende' : 'Arkadaş Olarak Ekle'}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {isFriend
-                      ? 'Sıralamadaki Arkadaşlar sekmesinde skorlarını karşılaştırabilirsin.'
-                      : 'Arkadaş ekleyerek özel rekabet tablosunda yarış!'}
-                  </div>
-                </div>
-
-                {isFriend ? (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveFriend?.(target.uid)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-extrabold cursor-pointer"
-                  >
-                    <UserX className="w-4 h-4" />
-                    <span>Arkadaşlıktan Çıkar</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onAddFriend?.(target.uid, target.displayName)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold cursor-pointer"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>Arkadaş Ekle</span>
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         ) : (
-          <>
-            {/* Self Stats Strip + Mode Tabs */}
-            <div className="px-5 pt-3 pb-2 border-b border-slate-800 flex flex-col gap-2.5 bg-slate-900/95">
-              <div className="grid grid-cols-4 gap-2 text-center">
-                <div className="p-2 rounded-lg bg-slate-800/70 border border-slate-700/70">
+          <div className="flex-1 min-h-0 flex flex-col landscape:flex-row overflow-hidden">
+            {/* Landscape Left Sidebar: Fixed Proportional Preview + Stats */}
+            <div className="hidden landscape:flex landscape:w-[255px] lg:w-[295px] landscape:flex-col landscape:gap-2.5 p-3 lg:p-3.5 border-r border-slate-800 overflow-y-auto shrink-0">
+              {renderHeroCard(false)}
+
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="p-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
                   <div className="text-[10px] text-slate-400">Klasik Rekor</div>
-                  <div className="text-sm font-black font-mono-num text-amber-300">{selfBestClassicScore}</div>
+                  <div className="text-sm font-black font-mono-num text-amber-300">
+                    {selfBestClassicScore}
+                  </div>
                 </div>
-                <div className="p-2 rounded-lg bg-slate-800/70 border border-slate-700/70">
+                <div className="p-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
                   <div className="text-[10px] text-slate-400">Seviyeli</div>
-                  <div className="text-sm font-black font-mono-num text-emerald-300">Sv.{selfMaxLeveledLevel}</div>
+                  <div className="text-sm font-black font-mono-num text-emerald-300">
+                    Sv.{selfMaxLeveledLevel}
+                  </div>
                 </div>
-                <div className="p-2 rounded-lg bg-slate-800/70 border border-slate-700/70">
-                  <div className="text-[10px] text-slate-400">Toplam Oyun</div>
-                  <div className="text-sm font-black font-mono-num text-sky-300">{selfTotalGamesPlayed}</div>
+                <div className="p-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
+                  <div className="text-[10px] text-slate-400">Oyun</div>
+                  <div className="text-sm font-black font-mono-num text-sky-300">
+                    {selfTotalGamesPlayed}
+                  </div>
                 </div>
-                <div className="p-2 rounded-lg bg-slate-800/70 border border-slate-700/70">
+                <div className="p-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
                   <div className="text-[10px] text-slate-400">Boru / Boss</div>
                   <div className="text-sm font-black font-mono-num text-purple-300">
                     {selfTotalPipesPassed}/{selfTotalBossesDefeated}
                   </div>
                 </div>
               </div>
+            </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-800 rounded-xl flex-1">
+            {/* Main Content Column (Right on Landscape/Desktop, Full on Portrait) */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+              {/* Compact Live Hero in Portrait */}
+              <div className="landscape:hidden px-3.5 pt-2.5 pb-2 border-b border-slate-800/80 shrink-0">
+                {renderHeroCard(true)}
+              </div>
+
+              {/* Primary Mode Switcher + Name Color Button */}
+              <div className="shrink-0 px-3.5 sm:px-4 py-2 border-b border-slate-800 flex items-center gap-2 bg-slate-900/95">
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-800 rounded-xl flex-1">
                   <button
                     type="button"
                     onClick={() => setActiveTab('customize')}
-                    className={`py-1.5 px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                    className={`min-h-[34px] py-1 px-2 rounded-lg text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer touch-manipulation ${
                       activeTab === 'customize'
                         ? 'bg-amber-400 text-slate-950'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    Profil & Steam Çerçeveleri
+                    Özelleştir
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('levels')}
-                    className={`py-1.5 px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
+                    className={`min-h-[34px] py-1 px-2 rounded-lg text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 touch-manipulation ${
                       activeTab === 'levels'
                         ? 'bg-emerald-400 text-slate-950'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    <Trophy className="w-3.5 h-3.5" />
+                    <Trophy className="w-3.5 h-3.5 shrink-0" />
                     <span>Seviye Ödülleri</span>
                   </button>
                 </div>
@@ -527,7 +708,8 @@ export default function PlayerProfileModal({
                   <button
                     type="button"
                     onClick={onOpenNameColorShop}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-bold cursor-pointer shrink-0"
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-[11px] font-bold cursor-pointer shrink-0 touch-manipulation"
+                    title="İsim Rengi Marketi"
                   >
                     <Palette className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">İsim Rengi</span>
@@ -536,226 +718,224 @@ export default function PlayerProfileModal({
               </div>
 
               {feedback && (
-                <div className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-xs font-bold text-emerald-200 flex items-center justify-between">
-                  <span>{feedback}</span>
+                <div className="shrink-0 mx-3.5 sm:mx-4 mt-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-xs font-bold text-emerald-200 flex items-center justify-between gap-2">
+                  <span className="truncate">{feedback}</span>
                   <button
                     type="button"
                     onClick={() => setFeedback(null)}
-                    className="text-emerald-300 hover:text-white cursor-pointer"
+                    className="text-emerald-300 hover:text-white cursor-pointer shrink-0"
                   >
                     Tamam
                   </button>
                 </div>
               )}
-            </div>
 
-            {activeTab === 'customize' ? (
-              <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-3.5">
-                {/* Category Pills */}
-                <div className="flex flex-wrap gap-1.5">
-                  {EDIT_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setActiveCategory(cat)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer ${
-                        activeCategory === cat
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70'
-                      }`}
-                    >
-                      {PROFILE_CATEGORY_LABELS[cat]}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Items Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {categoryItems.map((item) => {
-                    const isUnlocked = unlockedSet.has(item.id);
-                    const isEquipped = currentEquippedForCat === item.id;
-                    const canBuy = item.unlockSource === 'shop' && !isUnlocked && selfPeanutBank >= item.cost;
-
-                    return (
-                      <div
-                        key={item.id}
-                        className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${
-                          isEquipped
-                            ? 'bg-emerald-500/15 border-emerald-400/70'
-                            : isUnlocked
-                              ? 'bg-slate-800/75 border-slate-700'
-                              : 'bg-slate-900/80 border-slate-800/90 opacity-90'
+              {activeTab === 'customize' ? (
+                <>
+                  {/* Category Strip: Hidden-scrollbar swipe on mobile, clean wrap on desktop */}
+                  <div className="shrink-0 px-3.5 sm:px-4 pt-2.5 pb-1.5 flex md:flex-wrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {EDIT_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setActiveCategory(cat)}
+                        className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
+                          activeCategory === cat
+                            ? 'bg-amber-400 text-slate-950 shadow-sm'
+                            : 'bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70'
                         }`}
                       >
-                        <div className="flex items-start gap-3">
-                          {item.category === 'profile_frame' ? (
-                            <ProfileFrameAvatar
-                              bodyType={selfBodyType}
-                              skinId={selfEquipped.skinId}
-                              hatId={selfEquipped.hatId}
-                              glassesId={selfEquipped.glassesId}
-                              suitId={selfEquipped.suitId}
-                              petId={selfEquipped.petId}
-                              frameId={item.id}
-                              size={42}
-                            />
-                          ) : item.category === 'profile_bg' ? (
-                            <div
-                              className={`w-12 h-12 rounded-xl border border-white/25 shrink-0 ${
-                                item.animated ? 'profile-bg-animated' : ''
-                              }`}
-                              style={{ background: item.gradient || item.previewColor }}
-                            />
-                          ) : (
-                            <div
-                              className="w-11 h-11 rounded-xl border border-slate-700 flex items-center justify-center shrink-0 bg-slate-950"
-                              style={{ borderColor: `${item.previewColor}88` }}
-                            >
-                              <Sparkles className="w-5 h-5" style={{ color: item.previewColor }} />
-                            </div>
-                          )}
+                        {PROFILE_CATEGORY_LABELS[cat]}
+                      </button>
+                    ))}
+                  </div>
 
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs font-extrabold text-white truncate">
+                  {/* Uniform Visual Grid */}
+                  <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-4 pt-1.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-3">
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+                      {categoryItems.map((item) => {
+                        const isUnlocked = unlockedSet.has(item.id);
+                        const isEquipped = currentEquippedForCat === item.id;
+                        const canBuy =
+                          item.unlockSource === 'shop' &&
+                          !isUnlocked &&
+                          selfPeanutBank >= item.cost;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-2 rounded-2xl border flex flex-col justify-between gap-2 transition-colors ${
+                              isEquipped
+                                ? 'bg-emerald-500/15 border-emerald-400/75 shadow-sm'
+                                : isUnlocked
+                                  ? 'bg-slate-800/75 border-slate-700'
+                                  : 'bg-slate-900/85 border-slate-800'
+                            }`}
+                          >
+                            <div className="flex flex-col gap-1.5">
+                              <ProfileItemPreviewVisual
+                                item={item}
+                                selfBodyType={selfBodyType}
+                                selfEquipped={selfEquipped}
+                              />
+
+                              <div className="text-xs font-extrabold text-white text-center truncate px-0.5">
                                 {item.name}
-                              </span>
-                              <span
-                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
-                                  PROFILE_RARITY_BADGE[item.rarity]
+                              </div>
+                            </div>
+
+                            {isEquipped ? (
+                              <div className="w-full min-h-[34px] py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-extrabold flex items-center justify-center gap-1">
+                                <UserCheck className="w-3.5 h-3.5" />
+                                <span>Seçili</span>
+                              </div>
+                            ) : isUnlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onEquipProfileItem(item.category, item.id);
+                                  setFeedback(`${item.name} kuşanıldı!`);
+                                }}
+                                className="w-full min-h-[34px] py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer transition-colors touch-manipulation"
+                              >
+                                Kuşan
+                              </button>
+                            ) : item.unlockSource === 'shop' ? (
+                              <button
+                                type="button"
+                                disabled={!canBuy}
+                                onClick={() => {
+                                  const ok = onBuyProfileItem(item);
+                                  if (ok) {
+                                    setFeedback(`${item.name} alındı ve kuşanıldı!`);
+                                  } else {
+                                    setFeedback('Yeterli fıstığın yok!');
+                                  }
+                                }}
+                                className={`w-full min-h-[34px] py-1 rounded-xl text-[11px] font-extrabold transition-colors touch-manipulation ${
+                                  canBuy
+                                    ? 'bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer'
+                                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                                 }`}
                               >
-                                {item.rarity.toUpperCase()}
-                              </span>
+                                Al · {item.cost}F
+                              </button>
+                            ) : (
+                              <div className="w-full min-h-[34px] py-1 px-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[10px] font-semibold text-slate-400 flex items-center justify-center gap-1 text-center">
+                                <Lock className="w-3 h-3 shrink-0" />
+                                <span className="truncate">
+                                  {item.unlockSource === 'battlepass'
+                                    ? 'Battle Pass'
+                                    : item.unlockSource === 'level'
+                                      ? `Sv.${item.unlockLevelReq} Ödülü`
+                                      : 'Gizli Başarım'}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Portrait-only compact stats footer */}
+                    <div className="landscape:hidden grid grid-cols-4 gap-1.5 pt-1 text-center">
+                      <div className="p-2 rounded-xl bg-slate-800/60 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">Rekor</div>
+                        <div className="text-xs font-black font-mono-num text-amber-300">
+                          {selfBestClassicScore}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-800/60 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">Seviyeli</div>
+                        <div className="text-xs font-black font-mono-num text-emerald-300">
+                          Sv.{selfMaxLeveledLevel}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-800/60 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">Oyun</div>
+                        <div className="text-xs font-black font-mono-num text-sky-300">
+                          {selfTotalGamesPlayed}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-800/60 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">Boss</div>
+                        <div className="text-xs font-black font-mono-num text-purple-300">
+                          {selfTotalBossesDefeated}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-2">
+                  <div className="text-[11px] text-slate-400 mb-0.5">
+                    Boru geçtikçe ve görev yaptıkça <span className="text-amber-300 font-bold">Oyuncu XP</span> kazanır, seviye ödüllerini buradan toplarsın!
+                  </div>
+                  {PLAYER_LEVEL_MILESTONE_REWARDS.map((ms) => {
+                    const reached = target.levelInfo.level >= ms.level;
+                    const claimed = claimedSet.has(ms.level);
+                    return (
+                      <div
+                        key={ms.level}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 ${
+                          claimed
+                            ? 'bg-emerald-500/10 border-emerald-500/40'
+                            : reached
+                              ? 'bg-amber-500/15 border-amber-400/70'
+                              : 'bg-slate-800/60 border-slate-700/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-xl border flex items-center justify-center font-mono-num font-black text-xs shrink-0 ${
+                              reached
+                                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                                : 'bg-slate-900 border-slate-700 text-slate-400'
+                            }`}
+                          >
+                            {ms.level}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-white flex items-center gap-1">
+                              <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                              <span>Seviye {ms.level}</span>
                             </div>
-                            <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                              {item.description}
-                            </p>
+                            <div className="text-[11px] text-slate-300 line-clamp-1">{ms.label}</div>
                           </div>
                         </div>
 
-                        {isEquipped ? (
-                          <div className="w-full py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-extrabold flex items-center justify-center gap-1">
-                            <UserCheck className="w-3.5 h-3.5" />
-                            <span>Seçili</span>
-                          </div>
-                        ) : isUnlocked ? (
+                        {claimed ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-extrabold shrink-0">
+                            <Check className="w-3.5 h-3.5" />
+                            Alındı
+                          </span>
+                        ) : reached ? (
                           <button
                             type="button"
                             onClick={() => {
-                              onEquipProfileItem(item.category, item.id);
-                              setFeedback(`${item.name} profiline kuşanıldı!`);
-                            }}
-                            className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
-                          >
-                            Kuşan
-                          </button>
-                        ) : item.unlockSource === 'shop' ? (
-                          <button
-                            type="button"
-                            disabled={!canBuy}
-                            onClick={() => {
-                              const ok = onBuyProfileItem(item);
+                              const ok = onClaimLevelMilestone(ms.level);
                               if (ok) {
-                                setFeedback(`${item.name} satın alındı ve kuşanıldı!`);
-                              } else {
-                                setFeedback('Yeterli fıstığın yok!');
+                                setFeedback(`Sv.${ms.level} ödülü alındı: ${ms.label}!`);
                               }
                             }}
-                            className={`w-full py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                              canBuy
-                                ? 'bg-sky-400 hover:bg-sky-300 text-slate-950'
-                                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                            }`}
+                            className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer shrink-0 touch-manipulation"
                           >
-                            Satın Al · {item.cost} Fıstık
+                            <Gift className="w-3.5 h-3.5" />
+                            <span>Al</span>
                           </button>
                         ) : (
-                          <div className="w-full py-1.5 px-2 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px] font-semibold text-slate-400 flex items-center justify-center gap-1">
-                            <Lock className="w-3 h-3 shrink-0" />
-                            <span>
-                              {item.unlockSource === 'battlepass'
-                                ? 'Battle Pass Ödülü'
-                                : item.unlockSource === 'level'
-                                  ? `Oyuncu Sv.${item.unlockLevelReq} Ödülü`
-                                  : 'Gizli Başarım Ödülü'}
-                            </span>
-                          </div>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 text-[11px] font-bold shrink-0">
+                            <Lock className="w-3 h-3" />
+                            <span>Sv.{ms.level}</span>
+                          </span>
                         )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
-            ) : (
-              <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-2.5">
-                <div className="text-xs text-slate-400 mb-1">
-                  Oyun oynadıkça, boru geçtikçe ve görev yaptıkça <span className="text-amber-300 font-bold">Oyuncu XP</span> kazanırsın. Seviye atladıkça özel ödüllerini buradan al!
-                </div>
-                {PLAYER_LEVEL_MILESTONE_REWARDS.map((ms) => {
-                  const reached = target.levelInfo.level >= ms.level;
-                  const claimed = claimedSet.has(ms.level);
-                  return (
-                    <div
-                      key={ms.level}
-                      className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${
-                        claimed
-                          ? 'bg-emerald-500/10 border-emerald-500/40'
-                          : reached
-                            ? 'bg-amber-500/15 border-amber-400/70'
-                            : 'bg-slate-800/60 border-slate-700/70'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-10 h-10 rounded-xl border flex items-center justify-center font-mono-num font-black text-sm shrink-0 ${
-                            reached
-                              ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                              : 'bg-slate-900 border-slate-700 text-slate-400'
-                          }`}
-                        >
-                          {ms.level}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                            <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                            <span>Oyuncu Seviye {ms.level}</span>
-                          </div>
-                          <div className="text-xs text-slate-300 truncate">{ms.label}</div>
-                        </div>
-                      </div>
-
-                      {claimed ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-extrabold shrink-0">
-                          <Check className="w-3.5 h-3.5" />
-                          Alındı
-                        </span>
-                      ) : reached ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const ok = onClaimLevelMilestone(ms.level);
-                            if (ok) {
-                              setFeedback(`Sv.${ms.level} ödülü alındı: ${ms.label}!`);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0"
-                        >
-                          <Gift className="w-3.5 h-3.5" />
-                          <span>Al</span>
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 text-xs font-bold shrink-0">
-                          <Lock className="w-3 h-3" />
-                          <span>Sv.{ms.level}</span>
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </div>

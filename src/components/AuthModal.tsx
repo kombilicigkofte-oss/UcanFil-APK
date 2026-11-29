@@ -152,7 +152,7 @@ export default function AuthModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-3.5">
+        <form onSubmit={handleSubmit} className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-3.5">
           {mode !== 'guest' ? (
             <>
               <div>

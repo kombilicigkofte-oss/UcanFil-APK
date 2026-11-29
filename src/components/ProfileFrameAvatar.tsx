@@ -49,73 +49,73 @@ const FRAME_RING_STYLE_MAP: Record<
   },
   frame_bp_free_27: {
     conic: 'conic-gradient(from 0deg, #10b981, #facc15, #34d399, #fbbf24, #10b981)',
-    spinClass: 'steam-frame-spin',
+    spinClass: 'avatar-frame-spin',
     glow: '0 0 14px rgba(16, 185, 129, 0.48)',
     cornerGem: 'emerald',
   },
   frame_bp_free_43: {
     conic: 'conic-gradient(from 0deg, #38bdf8, #e0f2fe, #818cf8, #bae6fd, #38bdf8)',
-    spinClass: 'steam-frame-spin',
+    spinClass: 'avatar-frame-spin',
     glow: '0 0 15px rgba(56, 189, 248, 0.55)',
     cornerGem: 'cyan',
   },
   frame_bp_prem_1: {
     conic: 'conic-gradient(from 0deg, #22d3ee, #ec4899, #a855f7, #22d3ee)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 16px rgba(34, 211, 238, 0.58)',
     cornerGem: 'cyan',
   },
   frame_bp_prem_22: {
     conic: 'conic-gradient(from 0deg, #ffffff, #67e8f9, #e879f9, #a5f3fc, #ffffff)',
-    spinClass: 'steam-frame-spin',
+    spinClass: 'avatar-frame-spin',
     glow: '0 0 18px rgba(103, 232, 249, 0.65)',
     cornerGem: 'purple',
   },
   frame_bp_prem_33: {
     conic: 'conic-gradient(from 0deg, #ef4444, #f97316, #facc15, #dc2626, #fde047, #ef4444)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 18px rgba(249, 115, 22, 0.68)',
     cornerGem: 'gold',
   },
   frame_bp_prem_49: {
     conic: 'conic-gradient(from 0deg, #facc15, #f43f5e, #38bdf8, #ffffff, #f59e0b, #facc15)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 22px rgba(250, 204, 21, 0.78)',
     cornerGem: 'gold',
   },
   frame_lvl_5: {
     conic: 'conic-gradient(from 0deg, #f59e0b, #fef08a, #ea580c, #f59e0b)',
-    spinClass: 'steam-frame-spin',
+    spinClass: 'avatar-frame-spin',
     glow: '0 0 12px rgba(245, 158, 11, 0.45)',
     cornerGem: 'gold',
   },
   frame_lvl_15: {
     conic: 'conic-gradient(from 0deg, #06b6d4, #a855f7, #22d3ee, #c084fc, #06b6d4)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 16px rgba(168, 85, 247, 0.6)',
     cornerGem: 'purple',
   },
   frame_lvl_30: {
     conic: 'conic-gradient(from 0deg, #ef4444, #fde047, #f43f5e, #fb923c, #ef4444)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 20px rgba(239, 68, 68, 0.72)',
     cornerGem: 'rose',
   },
   frame_steam_sakura: {
     conic: 'conic-gradient(from 0deg, #f472b6, #fff1f2, #fbcfe8, #ec4899, #f472b6)',
-    spinClass: 'steam-frame-spin',
+    spinClass: 'avatar-frame-spin',
     glow: '0 0 16px rgba(244, 114, 182, 0.6)',
     cornerGem: 'rose',
   },
   frame_steam_glitch: {
     conic: 'conic-gradient(from 0deg, #22c55e, #22d3ee, #0f172a, #4ade80, #06b6d4, #22c55e)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 18px rgba(34, 197, 94, 0.62)',
     cornerGem: 'emerald',
   },
   frame_steam_void: {
     conic: 'conic-gradient(from 0deg, #a855f7, #09090b, #f43f5e, #6b21a8, #a855f7)',
-    spinClass: 'steam-frame-spin-fast',
+    spinClass: 'avatar-frame-spin-fast',
     glow: '0 0 20px rgba(168, 85, 247, 0.72)',
     cornerGem: 'purple',
   },
@@ -144,9 +144,9 @@ export default function ProfileFrameAvatar({
       className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
       style={{ width: outerSize, height: outerSize }}
     >
-      {/* Rotating Steam-Style Frame Border */}
+      {/* Rotating Avatar Frame Border */}
       <div
-        className={`absolute inset-0 rounded-2xl overflow-hidden ${isAnimated ? 'steam-frame-pulse' : ''}`}
+        className={`absolute inset-0 rounded-2xl overflow-hidden ${isAnimated ? 'avatar-frame-pulse' : ''}`}
         style={{ boxShadow: frameStyle.glow }}
       >
         <div
@@ -173,7 +173,7 @@ export default function ProfileFrameAvatar({
         />
       </div>
 
-      {/* Steam Frame Corner Accent Gem */}
+      {/* Frame Corner Accent Gem */}
       {frameStyle.cornerGem && (
         <span
           className={`pointer-events-none absolute -top-1 -right-1 z-20 w-3 h-3 rounded-full border border-white/80 shadow-md ${
@@ -249,7 +249,7 @@ export function ProfileTitlePill({ titleId }: { titleId?: string }) {
   return (
     <span
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
-        def.animated ? 'steam-frame-pulse' : ''
+        def.animated ? 'avatar-frame-pulse' : ''
       }`}
       style={{
         borderColor: `${def.previewColor}88`,

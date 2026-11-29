@@ -2025,7 +2025,7 @@ export default function Shop3DShowcase({
   return (
     <div className="flex flex-col gap-3">
       {/* Sub-navigation Switcher covering Crates, all Cosmetic Categories, Siyah Koleksiyon, and Special section */}
-      <div className="grid grid-cols-3 sm:grid-cols-9 gap-1 p-1 bg-slate-800 rounded-xl border border-slate-700/80">
+      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-800 rounded-xl border border-slate-700/80">
         {navItems.map((tab) => (
           <button
             key={tab.id}

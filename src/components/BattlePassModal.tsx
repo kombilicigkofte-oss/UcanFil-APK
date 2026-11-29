@@ -4,12 +4,19 @@ import {
   Award,
   Check,
   Clock,
+  Compass,
   Crown,
+  Eye,
+  Feather,
   Flame,
+  Gem,
   Gift,
   History,
   Lock,
+  Medal,
+  Shield,
   Sparkles,
+  Star,
   Target,
   Trophy,
   X,
@@ -34,7 +41,9 @@ import {
   BattlePassState,
   Rarity,
 } from '../types/game';
-import { CosmeticItemCanvas } from './CosmeticPreviewCanvas';
+import { CosmeticItemCanvas, ElephantAvatarCanvas } from './CosmeticPreviewCanvas';
+import ProfileFrameAvatar from './ProfileFrameAvatar';
+import StyledPlayerName from './StyledPlayerName';
 
 interface BattlePassModalProps {
   isOpen: boolean;
@@ -68,48 +77,251 @@ function formatCountdown(ms: number): string {
   return `${hours}sa ${mins}dk ${secs}sn`;
 }
 
+function PeanutVisualSvg({ amount }: { amount?: number }) {
+  const isBig = (amount || 0) >= 1000;
+  return (
+    <div
+      className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0 relative overflow-hidden border ${
+        isBig
+          ? 'bg-gradient-to-br from-amber-500/35 via-yellow-500/20 to-orange-950/70 border-amber-400/80 shadow-[0_0_12px_rgba(250,204,21,0.35)]'
+          : 'bg-gradient-to-br from-amber-500/25 to-slate-900 border-amber-400/55'
+      }`}
+    >
+      <svg viewBox="0 0 36 36" className="w-7 h-7 drop-shadow" aria-hidden="true">
+        <defs>
+          <linearGradient id="bpPeanutGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fde047" />
+            <stop offset="55%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#b45309" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M12.5 9.5C9.5 11.5 9 15.8 11.2 18.2c1.1 1.2 1.1 2.2 0 3.6-2 2.6-1.2 6.8 2 8.4 3.4 1.7 7.6.2 9.4-3.1.9-1.6 1.7-2.6 3.1-3.6 3.2-2.4 3.8-7 1.2-10-2.5-2.8-6.6-2.8-9.3-.8-1.4 1-2.7.9-4.1-3.2Z"
+          fill="url(#bpPeanutGrad)"
+          stroke="#fef08a"
+          strokeWidth="1.4"
+        />
+        <circle cx="15.5" cy="14" r="1.4" fill="#fef9c3" opacity="0.8" />
+        <circle cx="20.5" cy="22" r="1.6" fill="#fef9c3" opacity="0.7" />
+      </svg>
+      {typeof amount === 'number' && (
+        <span className="text-[9px] leading-none font-black font-mono-num text-amber-200 -mt-0.5">
+          {amount >= 1000 ? `${(amount / 1000).toFixed(amount % 1000 === 0 ? 0 : 1)}K` : amount}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function RewardThumbnail({ reward }: { reward: BattlePassReward }) {
   if (reward.type === 'peanuts') {
-    return (
-      <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/60 flex items-center justify-center shrink-0 text-base font-black text-amber-300">
-        🥜
-      </div>
-    );
+    return <PeanutVisualSvg amount={reward.amount} />;
   }
+
   if (reward.type === 'pass_xp') {
     return (
-      <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/60 flex items-center justify-center shrink-0 text-[11px] font-black text-cyan-200">
-        +XP
-      </div>
-    );
-  }
-  if ((reward.type === 'skin' || reward.type === 'trail') && reward.itemId) {
-    const cos = COSMETIC_BY_ID[reward.itemId];
-    if (cos) {
-      return (
-        <div className="w-10 h-10 rounded-xl bg-slate-950 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden">
-          <CosmeticItemCanvas item={cos} size={36} />
-        </div>
-      );
-    }
-  }
-  if (reward.type === 'name_color' && reward.itemId) {
-    const nc = NAME_COLOR_BY_ID[reward.itemId];
-    return (
-      <div className="w-10 h-10 rounded-xl bg-slate-950 border border-purple-400/50 flex items-center justify-center shrink-0">
-        <span className={`text-xs font-black ${nc ? `nc-animated ${nc.id}` : 'text-white'}`}>
-          Aa
+      <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-cyan-500/30 via-sky-500/20 to-slate-900 border border-cyan-400/70 flex flex-col items-center justify-center shrink-0 shadow-[0_0_10px_rgba(34,211,238,0.28)]">
+        <Star className="w-5 h-5 text-cyan-300 fill-cyan-300/30" />
+        <span className="text-[9px] font-black font-mono-num text-cyan-200 leading-none mt-0.5">
+          +{reward.amount || 100} XP
         </span>
       </div>
     );
   }
+
+  if (reward.type === 'skin' && reward.itemId) {
+    return (
+      <div className="w-12 h-12 rounded-xl bg-slate-950 border border-amber-400/45 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
+        <ElephantAvatarCanvas
+          bodyType="normal"
+          skinId={reward.itemId}
+          size={44}
+          background="savanna"
+          scale={1.06}
+        />
+      </div>
+    );
+  }
+
+  if (reward.type === 'trail' && reward.itemId) {
+    const cos = COSMETIC_BY_ID[reward.itemId];
+    if (cos) {
+      return (
+        <div className="w-12 h-12 rounded-xl bg-slate-950 border border-cyan-400/45 flex items-center justify-center shrink-0 overflow-hidden">
+          <CosmeticItemCanvas item={cos} size={44} />
+        </div>
+      );
+    }
+  }
+
+  if (reward.type === 'name_color' && reward.itemId) {
+    const nc = NAME_COLOR_BY_ID[reward.itemId];
+    return (
+      <div className="w-12 h-12 rounded-xl bg-slate-950 border border-purple-400/60 flex flex-col items-center justify-center shrink-0 px-1 shadow-inner">
+        <span className={`text-sm font-black leading-none ${nc ? `nc-animated ${nc.id}` : 'text-white'}`}>
+          Aa
+        </span>
+        <span className="text-[8px] font-bold text-slate-400 mt-1">RENK</span>
+      </div>
+    );
+  }
+
   const prof = reward.itemId ? PROFILE_ITEM_BY_ID[reward.itemId] : undefined;
+
+  if (reward.type === 'profile_frame' && reward.itemId) {
+    return (
+      <div className="w-12 h-12 flex items-center justify-center shrink-0">
+        <ProfileFrameAvatar
+          bodyType="normal"
+          frameId={reward.itemId}
+          size={38}
+        />
+      </div>
+    );
+  }
+
+  if (reward.type === 'profile_bg' && prof) {
+    return (
+      <div
+        className={`w-12 h-12 rounded-xl border border-white/35 shrink-0 relative overflow-hidden shadow-md ${
+          prof.animated ? 'profile-bg-animated' : ''
+        }`}
+        style={{ background: prof.gradient || prof.previewColor }}
+      >
+        <div className="absolute inset-x-0 bottom-0 h-3.5 bg-gradient-to-t from-slate-950/75 to-transparent" />
+        <div className="absolute bottom-1 left-1.5 right-1.5 flex items-center gap-1">
+          <span className="w-2.5 h-2.5 rounded-full bg-white/80 border border-slate-950/50" />
+          <span className="h-1 flex-1 rounded-full bg-white/60" />
+        </div>
+      </div>
+    );
+  }
+
+  if (reward.type === 'profile_badge' && prof) {
+    const BadgeIcon = (() => {
+      switch (prof.badgeIcon) {
+        case 'compass':
+          return Compass;
+        case 'star':
+          return Star;
+        case 'feather':
+          return Feather;
+        case 'shield':
+          return Shield;
+        case 'gem':
+          return Gem;
+        case 'medal':
+          return Medal;
+        case 'eye':
+          return Eye;
+        default:
+          return Award;
+      }
+    })();
+    return (
+      <div
+        className="w-12 h-12 rounded-xl bg-slate-950 border-2 flex flex-col items-center justify-center shrink-0 shadow-md"
+        style={{
+          borderColor: prof.previewColor,
+          boxShadow: `0 0 12px ${prof.previewColor}44`,
+        }}
+      >
+        <BadgeIcon className="w-5 h-5" style={{ color: prof.previewColor }} />
+        <span className="text-[7px] font-black tracking-wide uppercase mt-0.5 text-slate-300">
+          ROZET
+        </span>
+      </div>
+    );
+  }
+
+  if (reward.type === 'title' && prof) {
+    return (
+      <div
+        className="w-12 h-12 rounded-xl bg-slate-950 border flex flex-col items-center justify-center shrink-0 px-1 text-center"
+        style={{
+          borderColor: `${prof.previewColor}99`,
+          boxShadow: `0 0 10px ${prof.previewColor}33`,
+        }}
+      >
+        <Crown className="w-4 h-4 shrink-0" style={{ color: prof.previewColor }} />
+        <span
+          className="text-[8px] font-extrabold leading-tight line-clamp-1 mt-0.5"
+          style={{ color: prof.previewColor }}
+        >
+          {prof.name}
+        </span>
+      </div>
+    );
+  }
+
+  if (reward.type === 'name_effect' && prof) {
+    return (
+      <div
+        className="w-12 h-12 rounded-xl bg-slate-950 border flex flex-col items-center justify-center shrink-0"
+        style={{
+          borderColor: `${prof.previewColor}99`,
+          boxShadow: `0 0 12px ${prof.previewColor}44`,
+        }}
+      >
+        <StyledPlayerName
+          name="FİL"
+          colorId="name_default"
+          effectId={prof.id}
+          className="text-xs font-black text-white"
+        />
+        <span className="text-[7px] font-bold text-slate-400 mt-0.5">EFEKT</span>
+      </div>
+    );
+  }
+
+  if (reward.type === 'score_effect' && prof) {
+    return (
+      <div
+        className="w-12 h-12 rounded-xl bg-slate-950 border flex flex-col items-center justify-center shrink-0 relative overflow-hidden"
+        style={{
+          borderColor: `${prof.previewColor}99`,
+          boxShadow: `0 0 12px ${prof.previewColor}40`,
+        }}
+      >
+        <span
+          className="text-sm font-black font-mono-num leading-none"
+          style={{ color: prof.previewColor, textShadow: `0 0 8px ${prof.previewColor}` }}
+        >
+          +1
+        </span>
+        <span className="text-[7px] font-bold text-slate-300 mt-0.5">SKOR FX</span>
+      </div>
+    );
+  }
+
+  if ((reward.type === 'entry_anim' || reward.type === 'win_anim') && prof) {
+    const isWin = reward.type === 'win_anim';
+    return (
+      <div
+        className="w-12 h-12 rounded-xl bg-slate-950 border flex flex-col items-center justify-center shrink-0 relative overflow-hidden"
+        style={{
+          borderColor: `${prof.previewColor}aa`,
+          background: `radial-gradient(circle at center, ${prof.previewColor}33 0%, #020617 75%)`,
+        }}
+      >
+        {isWin ? (
+          <Trophy className="w-5 h-5" style={{ color: prof.previewColor }} />
+        ) : (
+          <Sparkles className="w-5 h-5" style={{ color: prof.previewColor }} />
+        )}
+        <span className="text-[7px] font-black text-slate-200 mt-0.5">
+          {isWin ? 'ZAFER' : 'GİRİŞ'}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="w-10 h-10 rounded-xl bg-slate-950 border flex items-center justify-center shrink-0"
+      className="w-12 h-12 rounded-xl bg-slate-950 border flex items-center justify-center shrink-0"
       style={{ borderColor: prof ? `${prof.previewColor}88` : '#475569' }}
     >
-      <Sparkles className="w-4 h-4" style={{ color: prof?.previewColor || '#fde047' }} />
+      <Sparkles className="w-5 h-5" style={{ color: prof?.previewColor || '#fde047' }} />
     </div>
   );
 }
@@ -241,11 +453,11 @@ export default function BattlePassModal({
               {isClaimed && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
               {!isClaimed && !canClaim && <Lock className="w-3 h-3 text-slate-500 shrink-0" />}
             </div>
-            <div className="text-xs font-extrabold text-white leading-tight mt-1 truncate">
+            <div className="text-[11px] sm:text-xs font-extrabold text-white leading-snug mt-1 line-clamp-2">
               {reward.label}
             </div>
             {reward.itemId && (
-              <div className="text-[10px] text-slate-400 truncate">{itemDetailName}</div>
+              <div className="text-[10px] text-slate-400 line-clamp-1">{itemDetailName}</div>
             )}
           </div>
         </div>
@@ -257,20 +469,20 @@ export default function BattlePassModal({
               const res = await onClaimReward(reward.level, reward.track);
               setStatusBanner(res.message);
             }}
-            className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer transition-colors"
+            className="w-full min-h-[36px] py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer transition-colors touch-manipulation"
           >
             Ödülü Al
           </button>
         ) : isClaimed ? (
-          <div className="w-full py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-extrabold text-center">
+          <div className="w-full py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-extrabold text-center">
             Alındı
           </div>
         ) : !isTrackUnlocked ? (
-          <div className="w-full py-1 rounded-lg bg-slate-950/75 border border-slate-800 text-amber-300/80 text-[10px] font-bold text-center">
+          <div className="w-full py-1.5 rounded-lg bg-slate-950/75 border border-slate-800 text-amber-300/80 text-[10px] font-bold text-center">
             Premium Kilitli
           </div>
         ) : (
-          <div className="w-full py-1 rounded-lg bg-slate-950/75 border border-slate-800 text-slate-400 text-[10px] font-bold text-center">
+          <div className="w-full py-1.5 rounded-lg bg-slate-950/75 border border-slate-800 text-slate-400 text-[10px] font-bold text-center">
             Sv.{reward.level} Gerekli
           </div>
         )}
@@ -460,8 +672,8 @@ export default function BattlePassModal({
 
         {/* Tab Body */}
         {mainTab === 'track' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-3">
-            <div className="grid grid-cols-[54px_1fr_1fr] gap-2.5 text-[11px] font-black uppercase tracking-wider text-slate-400 px-1">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-2.5 sm:gap-3">
+            <div className="hidden sm:grid sm:grid-cols-[54px_1fr_1fr] gap-2.5 text-[11px] font-black uppercase tracking-wider text-slate-400 px-1">
               <div className="text-center">Seviye</div>
               <div className="text-sky-300">Ücretsiz Ödül Yolu</div>
               <div className="text-amber-300 flex items-center gap-1">
@@ -479,7 +691,7 @@ export default function BattlePassModal({
               return (
                 <div
                   key={levelNum}
-                  className={`grid grid-cols-[54px_1fr_1fr] gap-2.5 items-stretch p-2 rounded-2xl border ${
+                  className={`flex flex-col sm:grid sm:grid-cols-[54px_1fr_1fr] gap-2 sm:gap-2.5 items-stretch p-2 rounded-2xl border ${
                     isCurrent
                       ? 'border-amber-400/80 bg-amber-500/10'
                       : isReached
@@ -487,19 +699,28 @@ export default function BattlePassModal({
                         : 'border-slate-800/80 bg-slate-950/40'
                   }`}
                 >
-                  <div className="flex flex-col items-center justify-center rounded-xl bg-slate-950/80 border border-slate-800 px-1 py-2">
-                    <span className="text-[9px] text-slate-400 font-bold">SV</span>
-                    <span
-                      className={`text-base font-black font-mono-num ${
-                        isReached ? 'text-amber-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {levelNum}
+                  <div className="flex sm:flex-col items-center justify-between sm:justify-center rounded-xl bg-slate-950/80 border border-slate-800 px-2.5 sm:px-1 py-1.5 sm:py-2">
+                    <div className="flex sm:flex-col items-center gap-1.5 sm:gap-0">
+                      <span className="text-[10px] sm:text-[9px] text-slate-400 font-bold">
+                        SEVİYE
+                      </span>
+                      <span
+                        className={`text-sm sm:text-base font-black font-mono-num ${
+                          isReached ? 'text-amber-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {levelNum}
+                      </span>
+                    </div>
+                    <span className="sm:hidden text-[10px] font-bold text-slate-400">
+                      {isReached ? 'Seviye Açık' : `${levelNum}. Seviye`}
                     </span>
                   </div>
 
-                  {renderRewardCell(freeReward)}
-                  {renderRewardCell(premReward)}
+                  <div className="grid grid-cols-2 gap-2 sm:contents">
+                    {renderRewardCell(freeReward)}
+                    {renderRewardCell(premReward)}
+                  </div>
                 </div>
               );
             })}
@@ -507,8 +728,8 @@ export default function BattlePassModal({
         )}
 
         {mainTab === 'quests' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-3">
-            <div className="grid grid-cols-4 gap-1.5 p-1 bg-slate-800 rounded-xl">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-800 rounded-xl">
               {(
                 [
                   { id: 'daily', label: 'Günlük (3)' },
@@ -521,7 +742,7 @@ export default function BattlePassModal({
                   key={sub.id}
                   type="button"
                   onClick={() => setQuestFilter(sub.id)}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold cursor-pointer truncate ${
+                  className={`min-h-[36px] py-1.5 px-2 rounded-lg text-[11px] font-extrabold cursor-pointer truncate touch-manipulation ${
                     questFilter === sub.id
                       ? 'bg-cyan-400 text-slate-950'
                       : 'text-slate-300 hover:text-white'
@@ -624,7 +845,7 @@ export default function BattlePassModal({
         )}
 
         {mainTab === 'archive' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-5">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-5">
             {/* Old Seasons Archive */}
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center gap-2 text-xs font-extrabold text-purple-300">

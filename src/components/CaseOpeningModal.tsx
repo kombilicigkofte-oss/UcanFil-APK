@@ -282,7 +282,7 @@ export default function CaseOpeningModal({
                     <button
                       type="button"
                       onClick={handleEquipAll}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer touch-manipulation"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>Hepsini Kuşan</span>
@@ -290,14 +290,14 @@ export default function CaseOpeningModal({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer touch-manipulation"
                     >
                       Tamam
                     </button>
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2.5 max-h-[46vh] overflow-y-auto pr-1">
+                <div className="flex flex-col gap-2.5 max-h-[46vh] overflow-y-auto pr-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
                   {winningItems.map((item, idx) => {
                     const rMeta = RARITY_LABELS[item.rarity];
                     const isEq = equippedIds.includes(item.id);
@@ -323,7 +323,7 @@ export default function CaseOpeningModal({
                                 {item.leveledOnly ? 'Seviyeli Özel Kostüm' : CATEGORY_NAMES[item.category]}
                               </span>
                             </div>
-                            <div className="text-sm font-extrabold text-white leading-snug truncate">
+                            <div className="text-sm font-extrabold text-white leading-snug line-clamp-2">
                               {item.name}
                             </div>
                             {item.dropOnly && (
@@ -342,7 +342,7 @@ export default function CaseOpeningModal({
                           type="button"
                           onClick={() => handleEquipOne(item)}
                           disabled={isEq || (Boolean(item.leveledOnly) && gameMode !== 'leveled')}
-                          className={`shrink-0 inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          className={`min-h-[38px] shrink-0 inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-lg text-xs font-bold transition-colors cursor-pointer touch-manipulation ${
                             isEq
                               ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 cursor-default'
                               : item.leveledOnly && gameMode !== 'leveled'

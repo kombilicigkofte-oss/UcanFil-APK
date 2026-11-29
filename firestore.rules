@@ -246,7 +246,7 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.peanutBank is number && data.peanutBank >= 0 && data.peanutBank <= 9999999
         && data.bodyType in ['slim', 'normal', 'chubby']
-        && data.unlockedIds is list && data.unlockedIds.size() >= 1 && data.unlockedIds.size() <= 600 && data.unlockedIds[0] is string
+        && data.unlockedIds is list && data.unlockedIds.size() >= 1 && data.unlockedIds.size() <= 1000 && data.unlockedIds[0] is string
         && data.updatedAt is timestamp
         && data.updatedAt == request.time;
     }
@@ -272,7 +272,7 @@ service cloud.firestore {
         && (!('bestEasy' in data) || (data.bestEasy is number && data.bestEasy >= 0 && data.bestEasy <= 999999))
         && (!('bestClassic' in data) || (data.bestClassic is number && data.bestClassic >= 0 && data.bestClassic <= 999999))
         && (!('bestTurbo' in data) || (data.bestTurbo is number && data.bestTurbo >= 0 && data.bestTurbo <= 999999))
-        && (!('unlockedNameColors' in data) || (data.unlockedNameColors is list && data.unlockedNameColors.size() >= 1 && data.unlockedNameColors.size() <= 80 && data.unlockedNameColors[0] is string))
+        && (!('unlockedNameColors' in data) || (data.unlockedNameColors is list && data.unlockedNameColors.size() >= 1 && data.unlockedNameColors.size() <= 120 && data.unlockedNameColors[0] is string))
         && (!('equippedNameColor' in data) || (data.equippedNameColor is string && data.equippedNameColor.size() <= 40))
         && (!('leveledBodyType' in data) || data.leveledBodyType in ['slim', 'normal', 'chubby'])
         && (!('leveledEquippedHat' in data) || (data.leveledEquippedHat is string && data.leveledEquippedHat.size() <= 40))
@@ -282,7 +282,7 @@ service cloud.firestore {
         && (!('leveledEquippedSuit' in data) || (data.leveledEquippedSuit is string && data.leveledEquippedSuit.size() <= 40))
         && (!('leveledEquippedPet' in data) || (data.leveledEquippedPet is string && data.leveledEquippedPet.size() <= 40))
         && (!('leveledEquippedNameColor' in data) || (data.leveledEquippedNameColor is string && data.leveledEquippedNameColor.size() <= 40))
-        && (!('unlockedAchievements' in data) || (data.unlockedAchievements is list && data.unlockedAchievements.size() <= 80 && (data.unlockedAchievements.size() == 0 || data.unlockedAchievements[0] is string)))
+        && (!('unlockedAchievements' in data) || (data.unlockedAchievements is list && data.unlockedAchievements.size() <= 120 && (data.unlockedAchievements.size() == 0 || data.unlockedAchievements[0] is string)))
         && (!('bestLeveledCleanFlightSec' in data) || (data.bestLeveledCleanFlightSec is number && data.bestLeveledCleanFlightSec >= 0 && data.bestLeveledCleanFlightSec <= 999999))
         && (!('savedCharacters' in data) || (data.savedCharacters is list && data.savedCharacters.size() <= 12))
         && (!('crateInventory' in data) || isValidCrateInventoryMap(data.crateInventory))
@@ -292,7 +292,7 @@ service cloud.firestore {
         && (!('totalBossesDefeated' in data) || (data.totalBossesDefeated is number && data.totalBossesDefeated >= 0 && data.totalBossesDefeated <= 999999))
         && (!('claimedPlayerLevelRewards' in data) || (data.claimedPlayerLevelRewards is list && data.claimedPlayerLevelRewards.size() <= 50))
         && (!('profileCustomization' in data) || isValidProfileCustomizationMap(data.profileCustomization))
-        && (!('unlockedProfileIds' in data) || (data.unlockedProfileIds is list && data.unlockedProfileIds.size() <= 120))
+        && (!('unlockedProfileIds' in data) || (data.unlockedProfileIds is list && data.unlockedProfileIds.size() <= 200))
         && (!('battlePass' in data) || isValidBattlePassMap(data.battlePass))
         && (!('friends' in data) || (data.friends is list && data.friends.size() <= 50));
     }
@@ -512,14 +512,14 @@ service cloud.firestore {
           isCreatorUid(userId)
           || (
             (isRegisteredStandardUid(userId) || isGuestUid(userId))
-            && incoming().peanutBank <= 35000
-            && incoming().unlockedIds.size() <= 600
+            && incoming().peanutBank <= 250000
+            && incoming().unlockedIds.size() <= 1000
             && (!('unlockedLevel' in incoming()) || incoming().unlockedLevel <= 100)
             && (!('completedLevels' in incoming()) || incoming().completedLevels <= 100)
             && (!('magnetLevel' in incoming()) || incoming().magnetLevel <= 5)
             && (!('doublePeanutLevel' in incoming()) || incoming().doublePeanutLevel <= 5)
             && (!('shieldCount' in incoming()) || incoming().shieldCount <= 99)
-            && (!('unlockedNameColors' in incoming()) || incoming().unlockedNameColors.size() <= 80)
+            && (!('unlockedNameColors' in incoming()) || incoming().unlockedNameColors.size() <= 120)
             && (!('crateInventory' in incoming()) || (
               incoming().crateInventory.standard <= 500
               && incoming().crateInventory.epic <= 250
@@ -541,8 +541,8 @@ service cloud.firestore {
           isCreatorUid(userId)
           || (
             (isRegisteredStandardUid(userId) || isGuestUid(userId))
-            && incoming().peanutBank <= existing().peanutBank + 35000 + crateOpenPeanutAllowance()
-            && incoming().unlockedIds.size() <= existing().unlockedIds.size() + 250
+            && incoming().peanutBank <= existing().peanutBank + 250000 + crateOpenPeanutAllowance()
+            && incoming().unlockedIds.size() <= existing().unlockedIds.size() + 600
             && isValidCrateInventoryDelta()
             && (!('unlockedLevel' in incoming()) || !('unlockedLevel' in existing()) || incoming().unlockedLevel <= existing().unlockedLevel + 50)
             && (!('unlockedLevel' in incoming()) || ('unlockedLevel' in existing()) || incoming().unlockedLevel <= 100)
@@ -551,8 +551,8 @@ service cloud.firestore {
             && (!('magnetLevel' in incoming()) || incoming().magnetLevel <= 5)
             && (!('doublePeanutLevel' in incoming()) || incoming().doublePeanutLevel <= 5)
             && (!('shieldCount' in incoming()) || incoming().shieldCount <= 99)
-            && (!('unlockedNameColors' in incoming()) || !('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= existing().unlockedNameColors.size() + 80)
-            && (!('unlockedNameColors' in incoming()) || ('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= 80)
+            && (!('unlockedNameColors' in incoming()) || !('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= existing().unlockedNameColors.size() + 120)
+            && (!('unlockedNameColors' in incoming()) || ('unlockedNameColors' in existing()) || incoming().unlockedNameColors.size() <= 120)
             && (
               !('dailyQuestsDate' in existing())
               || !('dailyQuestsDate' in incoming())

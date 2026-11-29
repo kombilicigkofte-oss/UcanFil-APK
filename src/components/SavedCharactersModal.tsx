@@ -17,6 +17,7 @@ interface SavedCharactersModalProps {
   currentBodyType: BodyType;
   currentEquipped: EquippedCosmetics;
   currentNameColorId: string;
+  currentNameEffectId?: string;
   previewPlayerName: string;
   onSavePreset: (name: string) => void;
   onLoadPreset: (preset: SavedCharacterPreset) => void;
@@ -33,6 +34,7 @@ export default function SavedCharactersModal({
   currentBodyType,
   currentEquipped,
   currentNameColorId,
+  currentNameEffectId,
   previewPlayerName,
   onSavePreset,
   onLoadPreset,
@@ -126,6 +128,7 @@ export default function SavedCharactersModal({
               <StyledPlayerName
                 name={previewPlayerName}
                 colorId={currentNameColorId}
+                effectId={currentNameEffectId}
                 className="text-sm font-extrabold block truncate"
               />
               <div className="text-[11px] text-slate-400 truncate max-w-[190px]">
@@ -163,7 +166,7 @@ export default function SavedCharactersModal({
         )}
 
         {/* Saved Presets Grid */}
-        <div className="p-4 overflow-y-auto flex-1">
+        <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto flex-1">
           {presets.length === 0 ? (
             <div className="py-12 text-center text-slate-400">
               <p className="text-sm font-semibold text-slate-300">Henüz kayıtlı karakterin yok.</p>

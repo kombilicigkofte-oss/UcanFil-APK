@@ -84,7 +84,7 @@ export default function GuestNameModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[440px] bg-slate-900 border-t border-x landscape:border border-sky-400/50 rounded-t-3xl landscape:rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-[440px] max-h-[92dvh] bg-slate-900 border-t border-x landscape:border border-sky-400/50 rounded-t-3xl landscape:rounded-2xl shadow-2xl overflow-hidden flex flex-col"
       >
         <div className="shrink-0 pt-2 pb-0.5 flex justify-center bg-sky-500/10 landscape:hidden">
           <span className="w-10 h-1 rounded-full bg-slate-600" aria-hidden="true" />
@@ -114,7 +114,7 @@ export default function GuestNameModal({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 flex flex-col gap-3.5">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-3.5">
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-semibold text-slate-300">

@@ -549,9 +549,19 @@ export function subscribeAuthState(callback: (user: GameUser | null) => void): (
   };
 }
 
+async function fetchWithTimeout(url: string, timeoutMs = 1500): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 export async function fetchClientIp(): Promise<{ ipRaw: string; ipKey: string }> {
   try {
-    const res = await fetch('/api/client-ip');
+    const res = await fetchWithTimeout('/api/client-ip', 1500);
     if (res.ok) {
       const contentType = res.headers.get('content-type') || '';
       if (contentType.includes('application/json')) {
@@ -566,7 +576,7 @@ export async function fetchClientIp(): Promise<{ ipRaw: string; ipKey: string }>
   }
 
   try {
-    const res = await fetch('https://api64.ipify.org?format=json');
+    const res = await fetchWithTimeout('https://api64.ipify.org?format=json', 1500);
     if (res.ok) {
       const data = await res.json();
       const raw = typeof data?.ip === 'string' ? data.ip.trim().slice(0, 64) : '';
@@ -750,7 +760,8 @@ function sanitizeBattlePassState(raw: unknown): BattlePassState {
 export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProgress | null> {
   const path = `users/${uid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
+    const ref = doc(db, 'users', uid);
+    const snap = await getDocFromServer(ref).catch(() => getDoc(ref));
     if (!snap.exists()) return null;
     const data = snap.data();
     const rawProgress: Record<string, number> = {};
@@ -799,7 +810,7 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
       bestClassic: Math.max(0, Math.min(999999, Math.floor(Number(data.bestClassic) || 0))),
       bestTurbo: Math.max(0, Math.min(999999, Math.floor(Number(data.bestTurbo) || 0))),
       unlockedNameColors: Array.isArray(data.unlockedNameColors)
-        ? data.unlockedNameColors.slice(0, 80).map((x) => String(x).slice(0, 40))
+        ? data.unlockedNameColors.slice(0, 120).map((x) => String(x).slice(0, 40))
         : ['name_default'],
       equippedNameColor:
         typeof data.equippedNameColor === 'string'
@@ -826,7 +837,7 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
             ? data.equippedNameColor.slice(0, 40)
             : 'name_default',
       unlockedAchievements: Array.isArray(data.unlockedAchievements)
-        ? data.unlockedAchievements.slice(0, 80).map((x) => String(x).slice(0, 40))
+        ? data.unlockedAchievements.slice(0, 120).map((x) => String(x).slice(0, 40))
         : [],
       bestLeveledCleanFlightSec: Math.max(
         0,
@@ -888,7 +899,7 @@ export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProg
         : [],
       profileCustomization: sanitizeProfileCustomization(data.profileCustomization),
       unlockedProfileIds: Array.isArray(data.unlockedProfileIds)
-        ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 120)
+        ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 200)
         : [...DEFAULT_UNLOCKED_PROFILE_IDS],
       battlePass: sanitizeBattlePassState(data.battlePass),
       friends: Array.isArray(data.friends)
@@ -925,7 +936,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
         .map((id) => String(id || '').trim().slice(0, 40))
         .filter((id) => id.length > 0)
     )
-  ).slice(0, 600);
+  ).slice(0, 1000);
   const safeProgress: Record<string, number> = {};
   if (progress.dailyQuestsProgress) {
     Object.entries(progress.dailyQuestsProgress)
@@ -942,7 +953,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       'name_default',
       ...(progress.unlockedNameColors || []).map((id) => String(id).slice(0, 40)),
     ])
-  ).slice(0, 80);
+  ).slice(0, 120);
   const safeEquippedNameColor = (progress.equippedNameColor || 'name_default').slice(0, 40);
   const safeLeveledEquipped = progress.leveledEquipped || progress.equipped;
   const safeLeveledNameColor = (
@@ -952,7 +963,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
   ).slice(0, 40);
   const safeUnlockedAchievements = Array.from(
     new Set((progress.unlockedAchievements || []).map((id) => String(id).slice(0, 40)))
-  ).slice(0, 80);
+  ).slice(0, 120);
 
   const safeNum = (val: unknown, min: number, max: number) => {
     const n = Number(val);
@@ -966,7 +977,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       ...DEFAULT_UNLOCKED_PROFILE_IDS,
       ...(progress.unlockedProfileIds || []).map((id) => String(id).slice(0, 40)),
     ])
-  ).slice(0, 120);
+  ).slice(0, 200);
   const safeBattlePass = sanitizeBattlePassState(progress.battlePass);
   const safeFriends = (progress.friends || [])
     .slice(0, 50)
@@ -1257,6 +1268,18 @@ export async function fetchSelfLeaderboardEntry(uid: string): Promise<Leaderboar
   }
 }
 
+const LEADERBOARD_WRITE_COOLDOWN_MS = 2300;
+const lastClassicLbWriteAt = new Map<string, number>();
+const lastLeveledLbWriteAt = new Map<string, number>();
+
+async function waitForLeaderboardCooldown(map: Map<string, number>, uid: string) {
+  const prev = map.get(uid) || 0;
+  const elapsed = Date.now() - prev;
+  if (elapsed < LEADERBOARD_WRITE_COOLDOWN_MS) {
+    await new Promise((resolve) => setTimeout(resolve, LEADERBOARD_WRITE_COOLDOWN_MS - elapsed));
+  }
+}
+
 export async function submitLeaderboardScore(params: {
   user: GameUser;
   score: number;
@@ -1353,6 +1376,7 @@ export async function submitLeaderboardScore(params: {
         }
 
         const nextBest = Math.max(prevBest, score, 0);
+        await waitForLeaderboardCooldown(lastClassicLbWriteAt, user.uid);
         await setDoc(ref, {
           uid: user.uid,
           displayName: safeCandidateName,
@@ -1371,6 +1395,7 @@ export async function submitLeaderboardScore(params: {
           lastNameChangeAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        lastClassicLbWriteAt.set(user.uid, Date.now());
 
         if (user.accountId && !user.isGuest) {
           updateDoc(doc(db, 'accounts', user.accountId), {
@@ -1397,6 +1422,7 @@ export async function submitLeaderboardScore(params: {
       if (score > prevBest || forceWrite || syncOutfitOnly || !hasValidTs) {
         const nextBest =
           forceWrite && !syncOutfitOnly ? Math.max(score, 0) : Math.max(prevBest, score, 0);
+        await waitForLeaderboardCooldown(lastClassicLbWriteAt, user.uid);
         await setDoc(ref, {
           uid: user.uid,
           displayName: existingName,
@@ -1415,6 +1441,7 @@ export async function submitLeaderboardScore(params: {
           lastNameChangeAt: hasValidTs ? existingData.lastNameChangeAt : serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        lastClassicLbWriteAt.set(user.uid, Date.now());
       }
 
       return {
@@ -1444,6 +1471,7 @@ export async function submitLeaderboardScore(params: {
       lastNameChangeAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    lastClassicLbWriteAt.set(user.uid, Date.now());
 
     return {
       renamed: isManualRename,
@@ -1881,6 +1909,7 @@ export async function submitLeveledLeaderboardScore(params: {
         const nextCompleted =
           forceWrite && !syncOutfitOnly ? safeCompleted : Math.max(prevCompleted, safeCompleted);
 
+        await waitForLeaderboardCooldown(lastLeveledLbWriteAt, user.uid);
         await setDoc(ref, {
           uid: user.uid,
           displayName: existingName,
@@ -1901,6 +1930,7 @@ export async function submitLeveledLeaderboardScore(params: {
           lastNameChangeAt: hasValidTs ? existingData.lastNameChangeAt : serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        lastLeveledLbWriteAt.set(user.uid, Date.now());
       }
       return;
     }
@@ -1925,6 +1955,7 @@ export async function submitLeveledLeaderboardScore(params: {
       lastNameChangeAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    lastLeveledLbWriteAt.set(user.uid, Date.now());
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

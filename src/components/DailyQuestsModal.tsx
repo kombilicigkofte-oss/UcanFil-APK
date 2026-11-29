@@ -89,7 +89,7 @@ export default function DailyQuestsModal({
         </div>
 
         {/* Quest Cards */}
-        <div className="p-5 flex flex-col gap-3">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-3">
           {quests.map((quest) => {
             const rawVal = questState.progress[quest.id] || 0;
             const currentVal = Math.min(quest.target, rawVal);
@@ -164,7 +164,7 @@ export default function DailyQuestsModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-900/80 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-800 bg-slate-900/80 flex items-center justify-between gap-3 shrink-0">
           <span className="text-xs text-slate-400">
             Görevler her gece yarısı otomatik yenilenir.
           </span>

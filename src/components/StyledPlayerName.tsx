@@ -15,25 +15,52 @@ export default function StyledPlayerName({
   className = '',
 }: StyledPlayerNameProps) {
   const def = colorId ? NAME_COLOR_BY_ID[colorId] : undefined;
-  const effectClass =
-    effectId === 'ne_bp_prem_3'
-      ? 'ne-bp-prem-3'
-      : effectId === 'ne_bp_prem_37'
-        ? 'ne-bp-prem-37'
-        : '';
+  const hasGoldShimmer = effectId === 'ne_bp_prem_3';
+  const hasCosmicAura = effectId === 'ne_bp_prem_37';
+  const effectClass = hasGoldShimmer
+    ? 'ne-bp-prem-3'
+    : hasCosmicAura
+      ? 'ne-bp-prem-37'
+      : '';
 
-  if (!def || def.id === 'name_default') {
-    return (
-      <span className={`${effectClass} ${className}`.trim()}>
+  const textNode =
+    !def || def.id === 'name_default' ? (
+      <span
+        className={`truncate ${
+          hasGoldShimmer
+            ? 'text-amber-200'
+            : hasCosmicAura
+              ? 'text-cyan-100'
+              : ''
+        }`.trim()}
+      >
         {name}
+      </span>
+    ) : (
+      <span className={`${def.fastAnimation ? 'nc-fast' : 'nc-animated'} ${def.id} truncate`}>
+        {name}
+      </span>
+    );
+
+  if (!effectClass) {
+    return (
+      <span className={`inline-block min-w-0 ${className}`.trim()}>
+        {textNode}
       </span>
     );
   }
 
-  const animClass = def.fastAnimation ? 'nc-fast' : 'nc-animated';
   return (
-    <span className={`${animClass} ${def.id} ${effectClass} ${className}`.trim()}>
-      {name}
+    <span className={`${effectClass} min-w-0 max-w-full ${className}`.trim()}>
+      <span
+        className={`ne-spark-icon text-[0.82em] ${
+          hasGoldShimmer ? 'text-amber-300' : 'text-cyan-300'
+        }`}
+        aria-hidden="true"
+      >
+        {hasGoldShimmer ? '✦' : '⚡'}
+      </span>
+      {textNode}
     </span>
   );
 }

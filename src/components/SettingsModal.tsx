@@ -2,10 +2,12 @@ import React from 'react';
 import {
   Download,
   Gauge,
+  LayoutGrid,
   LogIn,
   Music,
   Settings,
   Smartphone,
+  Sparkles,
   UserPen,
   Volume2,
   VolumeX,
@@ -15,6 +17,7 @@ import { AudioSettings } from '../utils/sound';
 import StyledPlayerName from './StyledPlayerName';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type UiTheme = 'modern' | 'ferah';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -24,8 +27,11 @@ interface SettingsModalProps {
   onTestSfx: () => void;
   graphicsQuality: GraphicsQuality;
   onChangeGraphicsQuality: (q: GraphicsQuality) => void;
+  uiTheme: UiTheme;
+  onChangeUiTheme: (theme: UiTheme) => void;
   playerName: string;
   equippedNameColor: string;
+  equippedNameEffectId?: string;
   isGuest: boolean;
   onOpenGuestRename: () => void;
   onOpenAuth: () => void;
@@ -67,8 +73,11 @@ export default function SettingsModal({
   onTestSfx,
   graphicsQuality,
   onChangeGraphicsQuality,
+  uiTheme,
+  onChangeUiTheme,
   playerName,
   equippedNameColor,
+  equippedNameEffectId,
   isGuest,
   onOpenGuestRename,
   onOpenAuth,
@@ -113,7 +122,53 @@ export default function SettingsModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-4">
+          {/* UI Layout Style Switcher (Normal / Ferah Arayüz) */}
+          <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <LayoutGrid className="w-4 h-4 text-amber-400" />
+                <span className="text-sm font-bold text-white">Arayüz Görünümü</span>
+              </div>
+              <span className="text-[10px] font-bold text-amber-300 bg-amber-400/15 border border-amber-400/35 px-2 py-0.5 rounded-md">
+                {uiTheme === 'ferah' ? 'Ferah Arayüz' : 'Normal Arayüz'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onChangeUiTheme('modern')}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer touch-manipulation flex flex-col gap-0.5 ${
+                  uiTheme === 'modern'
+                    ? 'bg-amber-400/20 border-amber-400 text-white shadow-sm'
+                    : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                  <LayoutGrid className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>Normal Arayüz</span>
+                </div>
+                <span className="text-[10px] text-slate-400">Tüm paneller elinin altında</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChangeUiTheme('ferah')}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer touch-manipulation flex flex-col gap-0.5 ${
+                  uiTheme === 'ferah'
+                    ? 'bg-emerald-400/20 border-emerald-400 text-white shadow-sm'
+                    : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>Ferah Arayüz</span>
+                </div>
+                <span className="text-[10px] text-slate-400">Az kalabalık, temiz &amp; sade</span>
+              </button>
+            </div>
+          </div>
+
           {/* Music Control */}
           <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
@@ -265,6 +320,7 @@ export default function SettingsModal({
               <StyledPlayerName
                 name={playerName || 'Misafir Fil'}
                 colorId={equippedNameColor}
+                effectId={equippedNameEffectId}
                 className="text-sm font-extrabold truncate block"
               />
             </div>
