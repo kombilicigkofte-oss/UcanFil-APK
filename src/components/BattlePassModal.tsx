@@ -34,16 +34,22 @@ import { COSMETIC_BY_ID } from '../data/cosmetics';
 import { NAME_COLOR_BY_ID } from '../data/nameColors';
 import { PROFILE_ITEM_BY_ID } from '../data/profileCustomization';
 import {
-  BattlePassQuestCategory,
+  canClaimDailyLoginToday,
+  getNextDailyLoginDayNumber,
+} from '../data/dailyLogin';
+import { getTodayDateKey } from '../data/dailyQuests';
+import { BattlePassQuestCategory,
   BattlePassQuestDefinition,
   BattlePassReward,
   BattlePassServerSeason,
   BattlePassState,
+  DailyLoginState,
   Rarity,
 } from '../types/game';
 import { CosmeticItemCanvas, ElephantAvatarCanvas } from './CosmeticPreviewCanvas';
 import ProfileFrameAvatar from './ProfileFrameAvatar';
 import StyledPlayerName from './StyledPlayerName';
+import EntryAnimationPreview from './EntryAnimationPreview';
 
 interface BattlePassModalProps {
   isOpen: boolean;
@@ -52,6 +58,8 @@ interface BattlePassModalProps {
   serverSeason: BattlePassServerSeason;
   serverOffsetMs: number;
   peanutBank: number;
+  dailyLogin?: DailyLoginState;
+  onOpenDailyLogin?: () => void;
   onBuyPremium: () => Promise<{ ok: boolean; message: string }>;
   onClaimReward: (level: number, track: 'free' | 'premium') => Promise<{ ok: boolean; message: string }>;
   onClaimAllAvailable: () => Promise<{ ok: boolean; message: string; count: number }>;
@@ -294,8 +302,24 @@ function RewardThumbnail({ reward }: { reward: BattlePassReward }) {
     );
   }
 
-  if ((reward.type === 'entry_anim' || reward.type === 'win_anim') && prof) {
-    const isWin = reward.type === 'win_anim';
+  if (reward.type === 'entry_anim' && prof) {
+    return (
+      <div
+        className="w-12 h-12 rounded-xl bg-slate-950 border shrink-0 relative overflow-hidden"
+        style={{
+          borderColor: `${prof.previewColor}aa`,
+          boxShadow: `0 0 12px ${prof.previewColor}40`,
+        }}
+      >
+        <EntryAnimationPreview entryId={prof.id} size="sm" />
+        <span className="absolute bottom-0.5 inset-x-0 text-center text-[7px] font-black text-white drop-shadow pointer-events-none">
+          GİRİŞ
+        </span>
+      </div>
+    );
+  }
+
+  if (reward.type === 'win_anim' && prof) {
     return (
       <div
         className="w-12 h-12 rounded-xl bg-slate-950 border flex flex-col items-center justify-center shrink-0 relative overflow-hidden"
@@ -304,14 +328,8 @@ function RewardThumbnail({ reward }: { reward: BattlePassReward }) {
           background: `radial-gradient(circle at center, ${prof.previewColor}33 0%, #020617 75%)`,
         }}
       >
-        {isWin ? (
-          <Trophy className="w-5 h-5" style={{ color: prof.previewColor }} />
-        ) : (
-          <Sparkles className="w-5 h-5" style={{ color: prof.previewColor }} />
-        )}
-        <span className="text-[7px] font-black text-slate-200 mt-0.5">
-          {isWin ? 'ZAFER' : 'GİRİŞ'}
-        </span>
+        <Trophy className="w-5 h-5" style={{ color: prof.previewColor }} />
+        <span className="text-[7px] font-black text-slate-200 mt-0.5">ZAFER</span>
       </div>
     );
   }
@@ -333,6 +351,8 @@ export default function BattlePassModal({
   serverSeason,
   serverOffsetMs,
   peanutBank,
+  dailyLogin,
+  onOpenDailyLogin,
   onBuyPremium,
   onClaimReward,
   onClaimAllAvailable,
@@ -614,6 +634,42 @@ export default function BattlePassModal({
               </button>
             </div>
           )}
+
+          {dailyLogin && onOpenDailyLogin && (() => {
+            const todayKey = getTodayDateKey();
+            const claimable = canClaimDailyLoginToday(dailyLogin, todayKey);
+            const nextDay = getNextDailyLoginDayNumber(dailyLogin, todayKey);
+            return (
+              <button
+                type="button"
+                onClick={onOpenDailyLogin}
+                className={`mt-2.5 w-full px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                  claimable
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/60'
+                    : 'bg-slate-950/75 hover:bg-slate-900 border-slate-700/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gift className={`w-4 h-4 shrink-0 ${claimable ? 'text-emerald-300' : 'text-amber-300'}`} />
+                  <span className="text-xs font-extrabold text-white truncate">
+                    Günlük Giriş Ödülleri · Gün {nextDay}/7
+                  </span>
+                  <span className="text-[11px] font-mono-num font-bold text-orange-300 shrink-0">
+                    ({dailyLogin.streak} gün seri)
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                    claimable
+                      ? 'bg-emerald-400 text-slate-950 animate-pulse'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {claimable ? 'Ödülünü Al!' : 'Bugün Alındı'}
+                </span>
+              </button>
+            );
+          })()}
         </div>
 
         {/* Navigation Tabs */}

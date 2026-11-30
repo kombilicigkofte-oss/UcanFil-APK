@@ -22,6 +22,7 @@ import {
   COSMETIC_CATALOG,
   RARITY_LABELS,
   getCosmeticOwnershipSummary,
+  isSpecialCostumeItem,
 } from '../data/cosmetics';
 import {
   CRATE_TIER_CONFIGS,
@@ -129,7 +130,7 @@ export default function ShopModal({
   const [bulkBuyQty, setBulkBuyQty] = useState<number>(5);
   const [crateBuyNotice, setCrateBuyNotice] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<
-    'all' | CosmeticCategory | 'special' | 'black' | 'leveled'
+    'all' | CosmeticCategory | 'special_suit' | 'special' | 'black' | 'leveled'
   >('all');
   const [rarityFilter, setRarityFilter] = useState<'all' | Rarity>('all');
   const [onlyUnlocked, setOnlyUnlocked] = useState<boolean>(false);
@@ -184,14 +185,18 @@ export default function ShopModal({
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return COSMETIC_CATALOG.filter((item) => {
+      if (item.secretQuestOnly && !unlockedSet.has(item.id)) return false;
+      if (item.hiddenUntilUnlocked && !unlockedSet.has(item.id)) return false;
       if (categoryFilter === 'leveled') {
         if (!item.leveledOnly) return false;
       } else if (categoryFilter === 'black') {
         if (!item.isBlackCollection) return false;
       } else if (categoryFilter === 'special') {
         if (!item.isSpecial) return false;
+      } else if (categoryFilter === 'special_suit') {
+        if (!isSpecialCostumeItem(item)) return false;
       } else if (categoryFilter === 'suit') {
-        if (item.category !== 'suit' || item.leveledOnly) return false;
+        if (item.category !== 'suit' || item.leveledOnly || isSpecialCostumeItem(item)) return false;
       } else if (categoryFilter !== 'all') {
         if (item.category !== categoryFilter) return false;
       } else {
@@ -222,44 +227,47 @@ export default function ShopModal({
   }, [nameSearchQuery, nameTierFilter, onlyUnlockedNames, unlockedNameColorSet]);
 
   const spinnerPool = useMemo(() => {
-    const selectable = COSMETIC_CATALOG.filter((c) => c.cost > 0 && !c.dropOnly);
+    const publicCatalog = COSMETIC_CATALOG.filter(
+      (c) => !c.secretQuestOnly && (!c.hiddenUntilUnlocked || unlockedSet.has(c.id))
+    );
+    const selectable = publicCatalog.filter((c) => c.cost > 0 && !c.dropOnly);
     if (caseModalState.tier === 'leveled_outfit') {
-      const leveledSuits = COSMETIC_CATALOG.filter((c) => c.leveledOnly);
+      const leveledSuits = publicCatalog.filter((c) => c.leveledOnly);
       const highTier = selectable.filter(
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
       return [...leveledSuits, ...highTier];
     }
     if (caseModalState.tier === 'outfit') {
-      const secretSuits = COSMETIC_CATALOG.filter((c) => c.category === 'suit' && !c.leveledOnly);
+      const secretSuits = publicCatalog.filter((c) => c.category === 'suit' && !c.leveledOnly);
       const highTier = selectable.filter(
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
       return [...secretSuits, ...highTier];
     }
     if (caseModalState.tier === 'special') {
-      const specialItems = COSMETIC_CATALOG.filter((c) => c.isSpecial);
+      const specialItems = publicCatalog.filter((c) => c.isSpecial);
       const highTier = selectable.filter(
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
       return [...specialItems, ...highTier];
     }
     if (caseModalState.tier === 'toon_pet') {
-      const petPool = COSMETIC_CATALOG.filter((c) => c.category === 'pet');
+      const petPool = publicCatalog.filter((c) => c.category === 'pet');
       const bonusPool = selectable.filter(
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
       return [...petPool, ...bonusPool];
     }
     if (caseModalState.tier === 'toon_costume') {
-      const suitPool = COSMETIC_CATALOG.filter((c) => c.category === 'suit' && !c.leveledOnly);
+      const suitPool = publicCatalog.filter((c) => c.category === 'suit' && !c.leveledOnly);
       const bonusPool = selectable.filter(
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
       return [...suitPool, ...bonusPool];
     }
     if (caseModalState.tier === 'toon_chaos') {
-      const toonItems = COSMETIC_CATALOG.filter(
+      const toonItems = publicCatalog.filter(
         (c) =>
           c.category === 'pet' ||
           c.category === 'suit' ||
@@ -287,7 +295,7 @@ export default function ShopModal({
       return rarePlus.length > 0 ? rarePlus : selectable;
     }
     return selectable;
-  }, [caseModalState.tier]);
+  }, [caseModalState.tier, unlockedSet]);
 
   if (!isOpen) return null;
 
@@ -1131,7 +1139,7 @@ export default function ShopModal({
               </div>
             </div>
           ) : activeTab === 'cosmetics' ? (
-            <div className="flex flex-col gap-3.5">
+            <div key="dolap-tab-panel" className="flex flex-col gap-3.5 animate-dolap-tab">
               {/* Inventory Ownership Summary Bar */}
               <div className="px-3 py-2 rounded-xl bg-slate-800/75 border border-purple-500/35 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="font-bold text-slate-200">
@@ -1146,7 +1154,7 @@ export default function ShopModal({
                 </div>
               </div>
 
-              {/* Filter Bar (Özel & Siyah tabs placed right next to Kostüm!) */}
+              {/* Filter Bar (Tümü, Pet, Şapka, Göz, Renk, İz, Kostüm, Özel Kostüm, Özel, Siyah, Sev.) */}
               <div className="flex flex-col gap-2">
                 <div className="grid grid-cols-2 min-[340px]:grid-cols-3 gap-1 p-1 bg-slate-800 rounded-lg">
                   {(
@@ -1162,6 +1170,10 @@ export default function ShopModal({
                       { key: 'trail', label: `İz (${ownershipSummary.byCategory.trail.owned})` },
                       { key: 'suit', label: `Kostüm (${ownershipSummary.byCategory.suit.owned})` },
                       {
+                        key: 'special_suit',
+                        label: `Özel Kostüm (${ownershipSummary.byCategory.specialSuit.owned})`,
+                      },
+                      {
                         key: 'special',
                         label: `Özel (${ownershipSummary.byCategory.special.owned}/${ownershipSummary.byCategory.special.total})`,
                       },
@@ -1171,7 +1183,7 @@ export default function ShopModal({
                       },
                       { key: 'leveled', label: `Sev. (${ownershipSummary.byCategory.leveled.owned})` },
                     ] as {
-                      key: 'all' | CosmeticCategory | 'special' | 'black' | 'leveled';
+                      key: 'all' | CosmeticCategory | 'special_suit' | 'special' | 'black' | 'leveled';
                       label: string;
                     }[]
                   ).map((cat) => (
@@ -1179,36 +1191,55 @@ export default function ShopModal({
                       key={cat.key}
                       type="button"
                       onClick={() => setCategoryFilter(cat.key)}
-                      className={`py-1.5 px-1 rounded-md text-[10px] font-semibold font-mono-num transition-colors cursor-pointer text-center truncate ${
+                      className={`py-1.5 px-1 rounded-md text-[10px] font-semibold font-mono-num transition-all duration-200 cursor-pointer text-center truncate ${
                         categoryFilter === cat.key
                           ? cat.key === 'leveled'
-                            ? 'bg-emerald-500 text-slate-950 font-extrabold'
-                            : cat.key === 'special'
-                              ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-extrabold shadow'
-                              : cat.key === 'black'
-                                ? 'bg-gradient-to-r from-slate-950 via-purple-900 to-slate-950 text-purple-200 border border-purple-400 font-extrabold shadow'
-                                : cat.key === 'pet'
-                                  ? 'bg-cyan-400 text-slate-950 font-extrabold'
-                                  : cat.key === 'suit'
-                                    ? 'bg-rose-500 text-white font-extrabold'
-                                    : 'bg-purple-500 text-white'
+                            ? 'bg-emerald-500 text-slate-950 font-extrabold scale-[1.02]'
+                            : cat.key === 'special_suit'
+                              ? 'bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-400 text-white font-extrabold shadow scale-[1.02]'
+                              : cat.key === 'special'
+                                ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-extrabold shadow scale-[1.02]'
+                                : cat.key === 'black'
+                                  ? 'bg-gradient-to-r from-slate-950 via-purple-900 to-slate-950 text-purple-200 border border-purple-400 font-extrabold shadow scale-[1.02]'
+                                  : cat.key === 'pet'
+                                    ? 'bg-cyan-400 text-slate-950 font-extrabold scale-[1.02]'
+                                    : cat.key === 'suit'
+                                      ? 'bg-rose-500 text-white font-extrabold scale-[1.02]'
+                                      : 'bg-purple-500 text-white scale-[1.02]'
                           : cat.key === 'leveled'
                             ? 'bg-emerald-500/15 text-emerald-300 hover:text-emerald-200 font-bold border border-emerald-500/35'
-                            : cat.key === 'special'
-                              ? 'bg-amber-500/15 text-amber-300 hover:text-amber-200 font-bold border border-amber-400/45'
-                              : cat.key === 'black'
-                                ? 'bg-slate-950/90 text-purple-300 hover:text-purple-200 font-bold border border-purple-500/45'
-                                : cat.key === 'pet'
-                                  ? 'bg-cyan-500/15 text-cyan-300 hover:text-cyan-200 font-bold border border-cyan-500/35'
-                                  : cat.key === 'suit'
-                                    ? 'text-rose-300 hover:text-rose-200 font-bold'
-                                    : 'text-slate-300 hover:text-white'
+                            : cat.key === 'special_suit'
+                              ? 'bg-gradient-to-r from-fuchsia-500/15 to-amber-500/15 text-fuchsia-200 hover:text-white font-bold border border-fuchsia-400/45'
+                              : cat.key === 'special'
+                                ? 'bg-amber-500/15 text-amber-300 hover:text-amber-200 font-bold border border-amber-400/45'
+                                : cat.key === 'black'
+                                  ? 'bg-slate-950/90 text-purple-300 hover:text-purple-200 font-bold border border-purple-500/45'
+                                  : cat.key === 'pet'
+                                    ? 'bg-cyan-500/15 text-cyan-300 hover:text-cyan-200 font-bold border border-cyan-500/35'
+                                    : cat.key === 'suit'
+                                      ? 'text-rose-300 hover:text-rose-200 font-bold'
+                                      : 'text-slate-300 hover:text-white'
                       }`}
                     >
                       {cat.label}
                     </button>
                   ))}
                 </div>
+
+              <div key={`dolap-cat-${categoryFilter}`} className="flex flex-col gap-2.5 animate-dolap-tab">
+                {categoryFilter === 'special_suit' && (
+                  <div className="p-3 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-rose-950/60 to-amber-950/55 border border-fuchsia-400/55 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-extrabold text-fuchsia-200 flex items-center gap-1.5">
+                        <Shirt className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                        <span>Özel & Nadir Kostümler</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Kıyafet Kasası, İmparator / Siyah koleksiyon ve açılmış gizli görev kostümlerin burada toplanır!
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {categoryFilter === 'black' && (
                   <div className="p-3 rounded-xl bg-gradient-to-r from-slate-950 via-purple-950/75 to-slate-950 border border-purple-400/60 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1324,7 +1355,7 @@ export default function ShopModal({
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2.5">
-                  {filteredItems.map((item) => {
+                  {filteredItems.map((item, idx) => {
                     const isUnlocked = unlockedSet.has(item.id);
                     const isEquipped = equipped[item.category] === item.id;
                     const isDropOnly = Boolean(item.dropOnly);
@@ -1340,7 +1371,8 @@ export default function ShopModal({
                         type="button"
                         onClick={() => onSelectOrBuyCosmetic(item)}
                         disabled={isModeBlocked || (!isUnlocked && (isDropOnly || !canAfford))}
-                        className={`flex flex-col justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors ${
+                        style={{ animationDelay: `${Math.min(idx, 12) * 18}ms` }}
+                        className={`animate-dolap-card flex flex-col justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors ${
                           isEquipped
                             ? isLeveledExclusive
                               ? 'bg-emerald-500/20 border-emerald-400 text-white cursor-pointer'
@@ -1378,6 +1410,11 @@ export default function ShopModal({
                             <span className={`text-[11px] font-semibold ${rarityMeta.textClass}`}>
                               {isSecretLocked ? '???' : rarityMeta.label}
                             </span>
+                            {item.secretQuestOnly && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-violet-500/25 border border-violet-400/60 text-violet-200">
+                                GİZLİ
+                              </span>
+                            )}
                             {item.isBlackCollection && !isSecretLocked && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-950 border border-purple-400/70 text-purple-200">
                                 SİYAH
@@ -1388,7 +1425,7 @@ export default function ShopModal({
                                 ÖZEL
                               </span>
                             )}
-                            {item.isNew && !item.isSpecial && !item.isBlackCollection && !isSecretLocked && (
+                            {item.isNew && !item.isSpecial && !item.isBlackCollection && !item.secretQuestOnly && !isSecretLocked && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">
                                 YENİ
                               </span>
@@ -1460,6 +1497,7 @@ export default function ShopModal({
                   })}
                 </div>
               )}
+              </div>
             </div>
           ) : (
             <div className="flex flex-col gap-3.5">

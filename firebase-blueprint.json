@@ -114,6 +114,8 @@
         "unlockedProfileIds": { "type": "array", "description": "Unlocked profile customization item IDs (max 200)." },
         "battlePass": { "type": "object", "description": "50-level Battle Pass state, claimed rewards, quests, and season archives." },
         "friends": { "type": "array", "description": "Friend list records (max 50)." },
+        "secretQuests": { "type": "object", "description": "Secret Vault quest progress counters and claimed quest IDs." },
+        "dailyLogin": { "type": "object", "description": "7-day daily login streak, last claim date key, and cycle day." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "peanutBank", "bodyType", "unlockedIds", "updatedAt"]

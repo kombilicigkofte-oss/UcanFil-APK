@@ -284,10 +284,383 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
   { id: 'pet_cosmic_duck', category: 'pet', name: 'Galaktik Ördekçik', rarity: 'mythic', cost: 1150, previewColor: '#FDE047', shape: 'cosmic_duck', accentColor: '#F97316', isNew: true },
   { id: 'pet_celestial_phoenix', category: 'pet', name: 'Kozmik Anka', rarity: 'mythic', cost: 1200, previewColor: '#F43F5E', shape: 'celestial_phoenix', accentColor: '#FDE047' },
   { id: 'pet_cosmic_octo', category: 'pet', name: 'Galaksi Ahtapotu', rarity: 'mythic', cost: 1250, previewColor: '#8B5CF6', shape: 'cosmic_octo', accentColor: '#22D3EE', isNew: true },
+
+  // ================= SECRET VAULT QUEST EXCLUSIVES (24) =================
+  // Hats & Helmets (6)
+  {
+    id: 'hat_secret_solar_valkyrie',
+    category: 'hat',
+    name: 'Güneş Valkyrie Miğferi',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_single_run_peanuts_14',
+    secretHint: 'Tek uçuşta bolca altın fıstık avlayanlara görünür.',
+    previewColor: '#F59E0B',
+    shape: 'secret_solar_valkyrie',
+    accentColor: '#FEF08A',
+  },
+  {
+    id: 'hat_secret_shadow_samurai',
+    category: 'hat',
+    name: 'Gölge Şogun Kabutosu',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_boss_slayer_5',
+    secretHint: 'Patron avcısı savaşçıların başını süsler.',
+    previewColor: '#1E1B4B',
+    shape: 'secret_shadow_samurai',
+    accentColor: '#F43F5E',
+  },
+  {
+    id: 'hat_secret_dragon_helm',
+    category: 'hat',
+    name: 'Kadim Ejderha Başlığı',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_flawless_level_8',
+    secretHint: 'Zorlu seviyelerde kalkanını çizdirmeden zafere ulaş.',
+    previewColor: '#B91C1C',
+    shape: 'secret_dragon_helm',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 'hat_secret_frost_phoenix',
+    category: 'hat',
+    name: 'Buz Anka Tacı',
+    rarity: 'epic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_pipe_master_400',
+    secretHint: 'Yüzlerce borunun arasından süzülenlere aittir.',
+    previewColor: '#0284C7',
+    shape: 'secret_frost_phoenix',
+    accentColor: '#E0F2FE',
+  },
+  {
+    id: 'hat_secret_aurora_crown',
+    category: 'hat',
+    name: 'Kuzey Işığı Tacı',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_veteran_35_runs',
+    secretHint: 'Gökyüzüne defalarca kanat çırpan usta pilotların tacı.',
+    previewColor: '#2DD4BF',
+    shape: 'secret_aurora_crown',
+    accentColor: '#A855F7',
+  },
+  {
+    id: 'hat_secret_void_emperor',
+    category: 'hat',
+    name: 'Hiçlik İmparator Miğferi',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_level_25_conqueror',
+    secretHint: 'Derin adaların 25. basamağını aşan fatihlere verilir.',
+    previewColor: '#09090B',
+    shape: 'secret_void_emperor',
+    accentColor: '#22D3EE',
+  },
+
+  // Glasses & Visors (6)
+  {
+    id: 'glasses_secret_emerald_cyber',
+    category: 'glasses',
+    name: 'Zümrüt Siber Vizör',
+    rarity: 'epic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_turbo_runner',
+    secretHint: 'Turbo rüzgarında yüksek tempoya ayak uydur.',
+    previewColor: '#10B981',
+    shape: 'secret_emerald_cyber',
+    accentColor: '#A7F3D0',
+  },
+  {
+    id: 'glasses_secret_chrono_monocle',
+    category: 'glasses',
+    name: 'Kronos Saat Monoklü',
+    rarity: 'epic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_slim_ace',
+    secretHint: 'Zayıf filin çevikliğiyle ustalık skoruna ulaş.',
+    previewColor: '#F59E0B',
+    shape: 'secret_chrono_monocle',
+    accentColor: '#38BDF8',
+  },
+  {
+    id: 'glasses_secret_galaxy_mirror',
+    category: 'glasses',
+    name: 'Nebula Ayna Gözlüğü',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_peanut_baron_350',
+    secretHint: 'Yüzlerce fıstık hasadı yapan koleksiyoncular için.',
+    previewColor: '#6D28D9',
+    shape: 'secret_galaxy_mirror',
+    accentColor: '#F472B6',
+  },
+  {
+    id: 'glasses_secret_dragon_visor',
+    category: 'glasses',
+    name: 'Ejder Ateşi Vizörü',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_boss_slayer_5',
+    secretHint: 'Patron avcısı savaşçıların keskin bakışı.',
+    previewColor: '#EF4444',
+    shape: 'secret_dragon_visor',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 'glasses_secret_plasma_holo',
+    category: 'glasses',
+    name: 'Plazma Holo Lens',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_level_15_voyager',
+    secretHint: 'Adalar arasında 15. seviye ufkunu gören kaşife açılır.',
+    previewColor: '#22D3EE',
+    shape: 'secret_plasma_holo',
+    accentColor: '#E879F9',
+  },
+  {
+    id: 'glasses_secret_sun_mask',
+    category: 'glasses',
+    name: 'Güneş Tutulması Maskesi',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_flawless_level_8',
+    secretHint: 'Yüksek seviyede hatasız uçanların kutsal gözlüğü.',
+    previewColor: '#FACC15',
+    shape: 'secret_sun_mask',
+    accentColor: '#FB7185',
+  },
+
+  // Skins / Colors (6)
+  {
+    id: 'skin_secret_moonlight_pearl',
+    category: 'skin',
+    name: 'Ayışığı Sedef',
+    rarity: 'epic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_chubby_tank',
+    secretHint: 'Obez filin heybetiyle gökleri fethedenlere özel.',
+    previewColor: '#C7D2FE',
+    shape: 'secret_moonlight_pearl',
+    accentColor: '#FDE68A',
+  },
+  {
+    id: 'skin_secret_twilight_flame',
+    category: 'skin',
+    name: 'Alacakaranlık Alevi',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_pipe_master_400',
+    secretHint: 'Yüzlerce borunun içinden alev gibi süzül.',
+    previewColor: '#EA580C',
+    shape: 'secret_twilight_flame',
+    accentColor: '#4C1D95',
+  },
+  {
+    id: 'skin_secret_emerald_dragon',
+    category: 'skin',
+    name: 'Zümrüt Ejder Pulu',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_crate_hunter_12',
+    secretHint: 'Gökyüzündeki gizemli sandıkları yakalayan avcılara.',
+    previewColor: '#059669',
+    shape: 'secret_emerald_dragon',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 'skin_secret_cosmic_sapphire',
+    category: 'skin',
+    name: 'Kozmik Safir',
+    rarity: 'legendary',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_level_15_voyager',
+    secretHint: 'Adalar yolculuğunda 15. seviyeye adım at.',
+    previewColor: '#1D4ED8',
+    shape: 'secret_cosmic_sapphire',
+    accentColor: '#22D3EE',
+  },
+  {
+    id: 'skin_secret_platinum_lightning',
+    category: 'skin',
+    name: 'Platin Şimşek',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_veteran_35_runs',
+    secretHint: 'Onlarca gerçek uçuş tecrübesi biriktiren kıdemliye.',
+    previewColor: '#E2E8F0',
+    shape: 'secret_platinum_lightning',
+    accentColor: '#38BDF8',
+  },
+  {
+    id: 'skin_secret_royal_marble',
+    category: 'skin',
+    name: 'Altın Damarlı Mermer',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_classic_legend_45',
+    secretHint: 'Klasik modda efsanevi ustalık puanına ulaşanlara.',
+    previewColor: '#1E293B',
+    shape: 'secret_royal_marble',
+    accentColor: '#FACC15',
+  },
+
+  // Costumes / Suits (6 — locked behind harder quests #12–#16)
+  {
+    id: 'suit_secret_aurora_cloak',
+    category: 'suit',
+    name: 'Aurora Şövalye Pelerini',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_classic_legend_45',
+    secretHint: 'Klasik modun 45 puanlık zirvesine tırmananlara.',
+    previewColor: '#14B8A6',
+    shape: 'secret_aurora_cloak',
+    accentColor: '#A855F7',
+  },
+  {
+    id: 'suit_secret_shadow_assassin',
+    category: 'suit',
+    name: 'Gölge Suikastçı Zırhı',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_turbo_pro_36',
+    secretHint: 'Turbo hızda reflekslerini kanıtlayan gölge pilotlara.',
+    previewColor: '#18181B',
+    shape: 'secret_shadow_assassin',
+    accentColor: '#F43F5E',
+  },
+  {
+    id: 'suit_secret_ancient_dragon',
+    category: 'suit',
+    name: 'Kadim Ejderha Zırhı',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_boss_crusher_12',
+    secretHint: '12 büyük düşmanı dize getiren gerçek boss avcısına.',
+    previewColor: '#991B1B',
+    shape: 'secret_ancient_dragon',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 'suit_secret_solar_pharaoh',
+    category: 'suit',
+    name: 'Güneş Firavunu Zırhı',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_level_25_conqueror',
+    secretHint: '25. Seviyeye ulaşan savan fatihine armağan edilir.',
+    previewColor: '#D97706',
+    shape: 'secret_solar_pharaoh',
+    accentColor: '#22D3EE',
+  },
+  {
+    id: 'suit_secret_star_guardian',
+    category: 'suit',
+    name: 'Yıldız Muhafızı Cübbesi',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_sky_legend_850_pipes',
+    secretHint: 'Gökyüzü borularının efsanevi rekorunu kıranlara.',
+    previewColor: '#312E81',
+    shape: 'secret_star_guardian',
+    accentColor: '#FDE047',
+  },
+  {
+    id: 'suit_secret_void_runes',
+    category: 'suit',
+    name: 'Hiçlik Rünlü İmparator',
+    rarity: 'mythic',
+    cost: 0,
+    dropOnly: true,
+    hiddenUntilUnlocked: true,
+    secretQuestOnly: true,
+    secretQuestId: 'sq_sky_legend_850_pipes',
+    secretHint: 'Gökyüzü borularının mutlak hakimi olan efsanelere.',
+    previewColor: '#020617',
+    shape: 'secret_void_runes',
+    accentColor: '#22D3EE',
+  },
 ];
 
 export const COSMETIC_BY_ID: Record<string, CosmeticItem> = Object.fromEntries(
   COSMETIC_CATALOG.map((item) => [item.id, item])
+);
+
+export const SECRET_VAULT_COSMETICS: CosmeticItem[] = COSMETIC_CATALOG.filter(
+  (item) => Boolean(item.secretQuestOnly)
 );
 
 export const DEFAULT_COSMETIC_BY_CATEGORY: Record<CosmeticItem['category'], string> = {
@@ -300,14 +673,28 @@ export const DEFAULT_COSMETIC_BY_CATEGORY: Record<CosmeticItem['category'], stri
 };
 
 export function getCosmeticSellPrice(item: CosmeticItem): number {
-  if (item.cost <= 0 || item.dropOnly) return 0;
+  if (item.cost <= 0 || item.dropOnly || item.secretQuestOnly) return 0;
   return Math.max(1, Math.floor(item.cost * 0.5));
+}
+
+export function isSpecialCostumeItem(item: CosmeticItem): boolean {
+  return (
+    item.category === 'suit' &&
+    !item.leveledOnly &&
+    (Boolean(item.dropOnly) ||
+      Boolean(item.isSpecial) ||
+      Boolean(item.isBlackCollection) ||
+      Boolean(item.secretQuestOnly))
+  );
 }
 
 export interface CosmeticOwnershipSummary {
   ownedCollectibles: number;
   totalCollectibles: number;
-  byCategory: Record<CosmeticItem['category'] | 'leveled' | 'special' | 'black', { owned: number; total: number }>;
+  byCategory: Record<
+    CosmeticItem['category'] | 'specialSuit' | 'leveled' | 'special' | 'black' | 'secret',
+    { owned: number; total: number }
+  >;
 }
 
 export function getCosmeticOwnershipSummary(unlockedIds: string[]): CosmeticOwnershipSummary {
@@ -319,24 +706,45 @@ export function getCosmeticOwnershipSummary(unlockedIds: string[]): CosmeticOwne
     skin: { owned: 0, total: 0 },
     trail: { owned: 0, total: 0 },
     suit: { owned: 0, total: 0 },
+    specialSuit: { owned: 0, total: 0 },
     leveled: { owned: 0, total: 0 },
     special: { owned: 0, total: 0 },
     black: { owned: 0, total: 0 },
+    secret: { owned: 0, total: 0 },
   };
 
   let ownedCollectibles = 0;
   let totalCollectibles = 0;
 
   for (const item of COSMETIC_CATALOG) {
+    const isOwned = unlockedSet.has(item.id);
+    if (item.secretQuestOnly) {
+      if (isOwned) {
+        byCategory.secret.total += 1;
+        byCategory.secret.owned += 1;
+        if (item.category === 'suit') {
+          byCategory.specialSuit.total += 1;
+          byCategory.specialSuit.owned += 1;
+        }
+      }
+      continue;
+    }
     const isCollectible = item.cost > 0 || Boolean(item.dropOnly);
     if (!isCollectible) continue;
+    if (item.hiddenUntilUnlocked && !isOwned) continue;
     totalCollectibles += 1;
-    const isOwned = unlockedSet.has(item.id);
     if (isOwned) ownedCollectibles += 1;
 
-    const bucketKey = item.leveledOnly ? 'leveled' : item.category;
-    byCategory[bucketKey].total += 1;
-    if (isOwned) byCategory[bucketKey].owned += 1;
+    if (item.leveledOnly) {
+      byCategory.leveled.total += 1;
+      if (isOwned) byCategory.leveled.owned += 1;
+    } else if (isSpecialCostumeItem(item)) {
+      byCategory.specialSuit.total += 1;
+      if (isOwned) byCategory.specialSuit.owned += 1;
+    } else {
+      byCategory[item.category].total += 1;
+      if (isOwned) byCategory[item.category].owned += 1;
+    }
 
     if (item.isSpecial) {
       byCategory.special.total += 1;

@@ -46,6 +46,9 @@ export interface CosmeticItem {
   isNew?: boolean;
   isSpecial?: boolean;
   isBlackCollection?: boolean;
+  secretQuestOnly?: boolean;
+  secretQuestId?: string;
+  secretHint?: string;
 }
 
 export interface EquippedCosmetics {
@@ -563,3 +566,25 @@ export const WORLD_WIDTH = 860;
 export const WORLD_HEIGHT = 540;
 export const GROUND_HEIGHT = 76;
 export const ELEPHANT_RADIUS = 22;
+
+export interface SecretQuestProgressState {
+  progress: Record<string, number>;
+  claimedIds: string[];
+}
+
+export interface DailyLoginState {
+  lastClaimDateKey: string;
+  streak: number;
+  totalDaysClaimed: number;
+  cycleDay: number;
+}
+
+export interface EntryEffectState {
+  id: string;
+  originX: number;
+  originY: number;
+  elapsed: number;
+  duration: number;
+  driftSpeed?: number;
+}
+

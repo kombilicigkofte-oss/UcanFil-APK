@@ -783,6 +783,185 @@ class SoundEngine {
     });
   }
 
+  public playEntryAnimation(entryId: string) {
+    this.safePlay((ctx, now, dest) => {
+      if (entryId === 'ea_bp_prem_47') {
+        // Dimensional imperial portal swell + prismatic arpeggio
+        const swell = ctx.createOscillator();
+        const swellGain = ctx.createGain();
+        swell.type = 'sawtooth';
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(220, now);
+        filter.frequency.exponentialRampToValueAtTime(2400, now + 0.38);
+        swell.frequency.setValueAtTime(95, now);
+        swell.frequency.exponentialRampToValueAtTime(290, now + 0.36);
+        swellGain.gain.setValueAtTime(0.001, now);
+        swellGain.gain.linearRampToValueAtTime(0.16, now + 0.08);
+        swellGain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+        swell.connect(filter);
+        filter.connect(swellGain);
+        swellGain.connect(dest);
+        swell.start(now);
+        swell.stop(now + 0.58);
+
+        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          const t = now + 0.06 + i * 0.048;
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.14, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(t);
+          osc.stop(t + 0.36);
+        });
+        return;
+      }
+
+      if (entryId === 'ea_bp_prem_30') {
+        // Blazing meteor drop + deep impact sub boom
+        const drop = ctx.createOscillator();
+        const dropGain = ctx.createGain();
+        drop.type = 'sawtooth';
+        drop.frequency.setValueAtTime(920, now);
+        drop.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+        dropGain.gain.setValueAtTime(0.11, now);
+        dropGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        drop.connect(dropGain);
+        dropGain.connect(dest);
+        drop.start(now);
+        drop.stop(now + 0.25);
+
+        const impact = ctx.createOscillator();
+        const impactGain = ctx.createGain();
+        impact.type = 'sine';
+        const impStart = now + 0.19;
+        impact.frequency.setValueAtTime(170, impStart);
+        impact.frequency.exponentialRampToValueAtTime(38, impStart + 0.38);
+        impactGain.gain.setValueAtTime(0.32, impStart);
+        impactGain.gain.exponentialRampToValueAtTime(0.001, impStart + 0.42);
+        impact.connect(impactGain);
+        impactGain.connect(dest);
+        impact.start(impStart);
+        impact.stop(impStart + 0.44);
+
+        [587.33, 880, 1174.66].forEach((freq, i) => {
+          const chime = ctx.createOscillator();
+          const cg = ctx.createGain();
+          chime.type = 'triangle';
+          const t = impStart + i * 0.045;
+          chime.frequency.setValueAtTime(freq, t);
+          cg.gain.setValueAtTime(0.001, t);
+          cg.gain.linearRampToValueAtTime(0.12, t + 0.015);
+          cg.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+          chime.connect(cg);
+          cg.connect(dest);
+          chime.start(t);
+          chime.stop(t + 0.28);
+        });
+        return;
+      }
+
+      if (entryId === 'ea_bp_prem_15') {
+        // Cyber hologram warp sweep + dual sci-fi ping
+        const warp = ctx.createOscillator();
+        const warpGain = ctx.createGain();
+        warp.type = 'sine';
+        warp.frequency.setValueAtTime(240, now);
+        warp.frequency.exponentialRampToValueAtTime(1280, now + 0.22);
+        warpGain.gain.setValueAtTime(0.001, now);
+        warpGain.gain.linearRampToValueAtTime(0.16, now + 0.04);
+        warpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        warp.connect(warpGain);
+        warpGain.connect(dest);
+        warp.start(now);
+        warp.stop(now + 0.28);
+
+        [740, 1108.73, 1480].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          const t = now + 0.1 + i * 0.055;
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.12, t + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(t);
+          osc.stop(t + 0.22);
+        });
+        return;
+      }
+
+      if (entryId === 'ea_plasma_thunder') {
+        // Electric snap + thunder crack
+        [0, 0.07].forEach((off, idx) => {
+          const zap = ctx.createOscillator();
+          const zg = ctx.createGain();
+          zap.type = 'sawtooth';
+          zap.frequency.setValueAtTime(1400 - idx * 280, now + off);
+          zap.frequency.exponentialRampToValueAtTime(190, now + off + 0.11);
+          zg.gain.setValueAtTime(0.14, now + off);
+          zg.gain.exponentialRampToValueAtTime(0.001, now + off + 0.12);
+          zap.connect(zg);
+          zg.connect(dest);
+          zap.start(now + off);
+          zap.stop(now + off + 0.13);
+        });
+        const boom = ctx.createOscillator();
+        const bg = ctx.createGain();
+        boom.type = 'sine';
+        boom.frequency.setValueAtTime(135, now + 0.06);
+        boom.frequency.exponentialRampToValueAtTime(42, now + 0.36);
+        bg.gain.setValueAtTime(0.24, now + 0.06);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        boom.connect(bg);
+        bg.connect(dest);
+        boom.start(now + 0.06);
+        boom.stop(now + 0.4);
+        return;
+      }
+
+      if (entryId === 'ea_cloud_burst') {
+        // Energetic golden cyclone chime
+        [440, 554.37, 659.25, 880].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          const t = now + i * 0.045;
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.13, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(t);
+          osc.stop(t + 0.22);
+        });
+        return;
+      }
+
+      // Default subtle wind glide whoosh
+      const glide = ctx.createOscillator();
+      const gg = ctx.createGain();
+      glide.type = 'sine';
+      glide.frequency.setValueAtTime(320, now);
+      glide.frequency.exponentialRampToValueAtTime(560, now + 0.14);
+      gg.gain.setValueAtTime(0.001, now);
+      gg.gain.linearRampToValueAtTime(0.09, now + 0.025);
+      gg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      glide.connect(gg);
+      gg.connect(dest);
+      glide.start(now);
+      glide.stop(now + 0.2);
+    });
+  }
+
   public playSelect() {
     this.safePlay((ctx, now, dest) => {
       const osc = ctx.createOscillator();

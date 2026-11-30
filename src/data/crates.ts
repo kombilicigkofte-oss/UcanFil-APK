@@ -58,9 +58,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 50,
     isCartoon: true,
-    badgeText: 'Süper Kostüm Havuzu!',
+    badgeText: 'Nadir Kostüm Havuzu (%22)',
     description:
-      'Özel çizgi film kostümleri + mağaza kostümleri ve ekstra gizli kıyafet şansı sunar!',
+      'Özel çizgi film ve mağaza kostümlerini (%22 şans) veya yüksek nadirlikli kozmetik düşürür!',
   },
   outfit: {
     id: 'outfit',
@@ -79,9 +79,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 20,
     leveledOnly: true,
-    badgeText: 'Seviyeli Özel Kostümler',
+    badgeText: 'Seviyeli Özel (%22)',
     description:
-      'Sadece Seviyeli moda özel 5 kostüm (Surypap, Bass, Swamp, Frind, Filyman) düşürebilir! Seviye & Başarım ödülü olarak da kazanılır.',
+      'Sadece Seviyeli moda özel 5 kostüm (Surypap, Bass, Swamp, Frind, Filyman) %22 şansla düşürebilir!',
   },
   special: {
     id: 'special',
@@ -89,9 +89,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     unitCost: 320,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 60,
-    badgeText: 'Özel Koleksiyon (%60)',
+    badgeText: 'Özel Koleksiyon (%35)',
     description:
-      'Özel Altın Halka Koleksiyonu (%60 şans) veya garantili Mitik/Efsanevi kozmetik düşürür!',
+      'Özel Altın Halka Koleksiyonu (%35 şans) veya garantili Mitik/Efsanevi kozmetik düşürür!',
   },
   mythic: {
     id: 'mythic',

@@ -41,6 +41,8 @@ import ProfileFrameAvatar, {
   ProfileTitlePill,
 } from './ProfileFrameAvatar';
 import StyledPlayerName from './StyledPlayerName';
+import EntryAnimationPreview from './EntryAnimationPreview';
+import { soundEngine } from '../utils/sound';
 
 export interface InspectablePlayerProfile {
   uid: string;
@@ -130,6 +132,43 @@ function ProfileItemPreviewVisual({
   selfEquipped: PlayerProfileModalProps['selfEquipped'];
 }) {
   const rarityDot = RARITY_DOT_COLOR[item.rarity] || '#94A3B8';
+
+  if (item.category === 'entry_anim') {
+    const equippedPreview = {
+      hat: selfEquipped.hatId || 'hat_none',
+      glasses: selfEquipped.glassesId || 'glasses_none',
+      skin: selfEquipped.skinId || 'skin_classic',
+      trail: 'trail_none',
+      suit: selfEquipped.suitId || 'suit_none',
+      pet: selfEquipped.petId || 'pet_none',
+    };
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          soundEngine.playEntryAnimation(item.id);
+        }}
+        title="Önizleme sesini çal"
+        className="relative w-full h-16 rounded-xl bg-slate-950 border border-white/15 overflow-hidden cursor-pointer group"
+      >
+        <EntryAnimationPreview
+          entryId={item.id}
+          bodyType={selfBodyType}
+          equipped={equippedPreview}
+          size="card"
+        />
+        <span
+          className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full z-10 ring-1 ring-slate-950/80"
+          style={{ backgroundColor: rarityDot }}
+          aria-hidden="true"
+        />
+        <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 border border-white/15 text-[9px] font-bold text-slate-200 opacity-85 group-hover:opacity-100">
+          Canlı Önizle
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div className="relative w-full h-16 rounded-xl bg-slate-950/75 border border-white/10 flex items-center justify-center p-2 overflow-hidden">
@@ -242,18 +281,14 @@ function ProfileItemPreviewVisual({
         </div>
       )}
 
-      {(item.category === 'entry_anim' || item.category === 'win_anim') && (
+      {item.category === 'win_anim' && (
         <div
           className="w-full h-full rounded-lg flex items-center justify-center"
           style={{
             background: `radial-gradient(circle, ${item.previewColor}28 0%, transparent 75%)`,
           }}
         >
-          {item.category === 'win_anim' ? (
-            <Trophy className="w-6 h-6" style={{ color: item.previewColor }} />
-          ) : (
-            <Sparkles className="w-6 h-6" style={{ color: item.previewColor }} />
-          )}
+          <Trophy className="w-6 h-6" style={{ color: item.previewColor }} />
         </div>
       )}
     </div>

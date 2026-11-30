@@ -24,6 +24,7 @@ import {
   BattlePassState,
   BodyType,
   CrateInventoryState,
+  DailyLoginState,
   Difficulty,
   EquippedCosmetics,
   FriendRecord,
@@ -33,6 +34,7 @@ import {
   LeveledLeaderboardEntry,
   ProfileCustomizationState,
   SavedCharacterPreset,
+  SecretQuestProgressState,
   UpgradesState,
 } from './types/game';
 import {
@@ -46,6 +48,8 @@ import {
   DEFAULT_PROFILE_CUSTOMIZATION,
   DEFAULT_UNLOCKED_PROFILE_IDS,
 } from './data/profileCustomization';
+import { sanitizeSecretQuestState } from './data/secretQuests';
+import { sanitizeDailyLoginState } from './data/dailyLogin';
 import {
   isReservedCreatorName,
   sanitizeFallbackName,
@@ -670,6 +674,8 @@ export interface CloudUserProgress {
   unlockedProfileIds?: string[];
   battlePass?: BattlePassState;
   friends?: FriendRecord[];
+  secretQuests?: SecretQuestProgressState;
+  dailyLogin?: DailyLoginState;
   updatedAtMs?: number;
 }
 
@@ -757,167 +763,205 @@ function sanitizeBattlePassState(raw: unknown): BattlePassState {
   };
 }
 
+function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProgress {
+  const rawProgress: Record<string, number> = {};
+  if (data.dailyQuestsProgress && typeof data.dailyQuestsProgress === 'object') {
+    Object.entries(data.dailyQuestsProgress as Record<string, unknown>)
+      .slice(0, 10)
+      .forEach(([k, v]) => {
+        rawProgress[k.slice(0, 40)] = Math.max(0, Math.floor(Number(v) || 0));
+      });
+  }
+  const updatedAtMs =
+    data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : undefined;
+  const crateRaw = (
+    data.crateInventory && typeof data.crateInventory === 'object' ? data.crateInventory : {}
+  ) as Record<string, unknown>;
+  return {
+    peanutBank: Number(data.peanutBank) || 0,
+    bodyType:
+      data.bodyType === 'slim' || data.bodyType === 'chubby' ? data.bodyType : 'normal',
+    unlockedIds: Array.isArray(data.unlockedIds) ? (data.unlockedIds as string[]) : [],
+    equipped: {
+      hat: String(data.equippedHat || 'hat_none'),
+      glasses: String(data.equippedGlasses || 'glasses_none'),
+      skin: String(data.equippedSkin || 'skin_classic'),
+      trail: String(data.equippedTrail || 'trail_none'),
+      suit: String(data.equippedSuit || 'suit_none'),
+      pet: String(data.equippedPet || 'pet_none'),
+    },
+    upgrades: {
+      magnetLevel: Number(data.magnetLevel) || 0,
+      doublePeanutLevel: Number(data.doublePeanutLevel) || 0,
+      shieldCount: Number(data.shieldCount) || 0,
+    },
+    dailyQuestsDate:
+      typeof data.dailyQuestsDate === 'string' ? data.dailyQuestsDate.slice(0, 12) : undefined,
+    dailyQuestsProgress: rawProgress,
+    dailyQuestsClaimed: Array.isArray(data.dailyQuestsClaimed)
+      ? data.dailyQuestsClaimed.slice(0, 3).map((x) => String(x).slice(0, 40))
+      : [],
+    preferredDifficulty:
+      data.preferredDifficulty === 'easy' || data.preferredDifficulty === 'turbo'
+        ? data.preferredDifficulty
+        : 'classic',
+    preferredGameMode: data.preferredGameMode === 'leveled' ? 'leveled' : 'classic',
+    unlockedLevel: Math.max(1, Math.min(9999, Math.floor(Number(data.unlockedLevel) || 1))),
+    completedLevels: Math.max(0, Math.min(9999, Math.floor(Number(data.completedLevels) || 0))),
+    bestLevelScore: Math.max(0, Math.min(999999, Math.floor(Number(data.bestLevelScore) || 0))),
+    bestEasy: Math.max(0, Math.min(999999, Math.floor(Number(data.bestEasy) || 0))),
+    bestClassic: Math.max(0, Math.min(999999, Math.floor(Number(data.bestClassic) || 0))),
+    bestTurbo: Math.max(0, Math.min(999999, Math.floor(Number(data.bestTurbo) || 0))),
+    unlockedNameColors: Array.isArray(data.unlockedNameColors)
+      ? data.unlockedNameColors.slice(0, 120).map((x) => String(x).slice(0, 40))
+      : ['name_default'],
+    equippedNameColor:
+      typeof data.equippedNameColor === 'string'
+        ? data.equippedNameColor.slice(0, 40)
+        : 'name_default',
+    leveledBodyType:
+      data.leveledBodyType === 'slim' || data.leveledBodyType === 'chubby'
+        ? data.leveledBodyType
+        : data.bodyType === 'slim' || data.bodyType === 'chubby'
+          ? data.bodyType
+          : 'normal',
+    leveledEquipped: {
+      hat: String(data.leveledEquippedHat || data.equippedHat || 'hat_none').slice(0, 40),
+      glasses: String(data.leveledEquippedGlasses || data.equippedGlasses || 'glasses_none').slice(0, 40),
+      skin: String(data.leveledEquippedSkin || data.equippedSkin || 'skin_classic').slice(0, 40),
+      trail: String(data.leveledEquippedTrail || data.equippedTrail || 'trail_none').slice(0, 40),
+      suit: String(data.leveledEquippedSuit || 'suit_none').slice(0, 40),
+      pet: String(data.leveledEquippedPet || data.equippedPet || 'pet_none').slice(0, 40),
+    },
+    leveledEquippedNameColor:
+      typeof data.leveledEquippedNameColor === 'string'
+        ? data.leveledEquippedNameColor.slice(0, 40)
+        : typeof data.equippedNameColor === 'string'
+          ? data.equippedNameColor.slice(0, 40)
+          : 'name_default',
+    unlockedAchievements: Array.isArray(data.unlockedAchievements)
+      ? data.unlockedAchievements.slice(0, 120).map((x) => String(x).slice(0, 40))
+      : [],
+    bestLeveledCleanFlightSec: Math.max(
+      0,
+      Math.min(999999, Math.floor(Number(data.bestLeveledCleanFlightSec) || 0))
+    ),
+    crateInventory: {
+      standard: Math.max(0, Math.min(9999, Math.floor(Number(crateRaw.standard) || 0))),
+      epic: Math.max(0, Math.min(9999, Math.floor(Number(crateRaw.epic) || 0))),
+      mythic: Math.max(0, Math.min(9999, Math.floor(Number(crateRaw.mythic) || 0))),
+      outfit: Math.max(0, Math.min(9999, Math.floor(Number(crateRaw.outfit) || 0))),
+      leveled_outfit: Math.max(
+        0,
+        Math.min(9999, Math.floor(Number(crateRaw.leveled_outfit) || 0))
+      ),
+      special: Math.max(
+        0,
+        Math.min(9999, Math.floor(Number(crateRaw.special) || 0))
+      ),
+      toon_chaos: Math.max(
+        0,
+        Math.min(9999, Math.floor(Number(crateRaw.toon_chaos) || 0))
+      ),
+      toon_pet: Math.max(
+        0,
+        Math.min(9999, Math.floor(Number(crateRaw.toon_pet) || 0))
+      ),
+      toon_costume: Math.max(
+        0,
+        Math.min(9999, Math.floor(Number(crateRaw.toon_costume) || 0))
+      ),
+    },
+    savedCharacters: Array.isArray(data.savedCharacters)
+      ? (data.savedCharacters as unknown[]).slice(0, 12).map((raw, idx) => {
+          const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          const eq = (r.equipped && typeof r.equipped === 'object' ? r.equipped : {}) as Record<string, unknown>;
+          return {
+            id: String(r.id || `preset_${idx}`).slice(0, 48),
+            name: String(r.name || `Kombin #${idx + 1}`).slice(0, 24),
+            bodyType: r.bodyType === 'slim' || r.bodyType === 'chubby' ? r.bodyType : 'normal',
+            equipped: {
+              hat: String(eq.hat || 'hat_none').slice(0, 40),
+              glasses: String(eq.glasses || 'glasses_none').slice(0, 40),
+              skin: String(eq.skin || 'skin_classic').slice(0, 40),
+              trail: String(eq.trail || 'trail_none').slice(0, 40),
+              suit: String(eq.suit || 'suit_none').slice(0, 40),
+              pet: String(eq.pet || 'pet_none').slice(0, 40),
+            },
+            nameColorId: String(r.nameColorId || 'name_default').slice(0, 40),
+            savedAtMs: Math.max(0, Math.floor(Number(r.savedAtMs) || Date.now())),
+          };
+        })
+      : [],
+    playerXp: Math.max(0, Math.min(9999999, Math.floor(Number(data.playerXp) || 0))),
+    totalGamesPlayed: Math.max(0, Math.min(999999, Math.floor(Number(data.totalGamesPlayed) || 0))),
+    totalPipesPassed: Math.max(0, Math.min(9999999, Math.floor(Number(data.totalPipesPassed) || 0))),
+    totalBossesDefeated: Math.max(0, Math.min(999999, Math.floor(Number(data.totalBossesDefeated) || 0))),
+    claimedPlayerLevelRewards: Array.isArray(data.claimedPlayerLevelRewards)
+      ? Array.from(new Set(data.claimedPlayerLevelRewards.map((n) => Math.floor(Number(n) || 0)).filter((n) => n >= 1))).slice(0, 50)
+      : [],
+    profileCustomization: sanitizeProfileCustomization(data.profileCustomization),
+    unlockedProfileIds: Array.isArray(data.unlockedProfileIds)
+      ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 200)
+      : [...DEFAULT_UNLOCKED_PROFILE_IDS],
+    battlePass: sanitizeBattlePassState(data.battlePass),
+    friends: Array.isArray(data.friends)
+      ? (data.friends as unknown[]).slice(0, 50).map((raw) => {
+          const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          return {
+            uid: String(f.uid || '').slice(0, 128),
+            displayName: String(f.displayName || 'Oyuncu').slice(0, 30),
+            addedAtMs: Math.max(0, Math.floor(Number(f.addedAtMs) || Date.now())),
+          };
+        }).filter((f) => f.uid.length > 0)
+      : [],
+    secretQuests: sanitizeSecretQuestState(data.secretQuests),
+    dailyLogin: sanitizeDailyLoginState(data.dailyLogin),
+    updatedAtMs,
+  };
+}
+
 export async function fetchCloudUserProgress(uid: string): Promise<CloudUserProgress | null> {
   const path = `users/${uid}`;
   try {
     const ref = doc(db, 'users', uid);
     const snap = await getDocFromServer(ref).catch(() => getDoc(ref));
     if (!snap.exists()) return null;
-    const data = snap.data();
-    const rawProgress: Record<string, number> = {};
-    if (data.dailyQuestsProgress && typeof data.dailyQuestsProgress === 'object') {
-      Object.entries(data.dailyQuestsProgress as Record<string, unknown>)
-        .slice(0, 10)
-        .forEach(([k, v]) => {
-          rawProgress[k.slice(0, 40)] = Math.max(0, Math.floor(Number(v) || 0));
-        });
-    }
-    const updatedAtMs =
-      data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : undefined;
-    return {
-      peanutBank: Number(data.peanutBank) || 0,
-      bodyType:
-        data.bodyType === 'slim' || data.bodyType === 'chubby' ? data.bodyType : 'normal',
-      unlockedIds: Array.isArray(data.unlockedIds) ? data.unlockedIds : [],
-      equipped: {
-        hat: data.equippedHat || 'hat_none',
-        glasses: data.equippedGlasses || 'glasses_none',
-        skin: data.equippedSkin || 'skin_classic',
-        trail: data.equippedTrail || 'trail_none',
-        suit: data.equippedSuit || 'suit_none',
-        pet: data.equippedPet || 'pet_none',
-      },
-      upgrades: {
-        magnetLevel: Number(data.magnetLevel) || 0,
-        doublePeanutLevel: Number(data.doublePeanutLevel) || 0,
-        shieldCount: Number(data.shieldCount) || 0,
-      },
-      dailyQuestsDate:
-        typeof data.dailyQuestsDate === 'string' ? data.dailyQuestsDate.slice(0, 12) : undefined,
-      dailyQuestsProgress: rawProgress,
-      dailyQuestsClaimed: Array.isArray(data.dailyQuestsClaimed)
-        ? data.dailyQuestsClaimed.slice(0, 3).map((x) => String(x).slice(0, 40))
-        : [],
-      preferredDifficulty:
-        data.preferredDifficulty === 'easy' || data.preferredDifficulty === 'turbo'
-          ? data.preferredDifficulty
-          : 'classic',
-      preferredGameMode: data.preferredGameMode === 'leveled' ? 'leveled' : 'classic',
-      unlockedLevel: Math.max(1, Math.min(9999, Math.floor(Number(data.unlockedLevel) || 1))),
-      completedLevels: Math.max(0, Math.min(9999, Math.floor(Number(data.completedLevels) || 0))),
-      bestLevelScore: Math.max(0, Math.min(999999, Math.floor(Number(data.bestLevelScore) || 0))),
-      bestEasy: Math.max(0, Math.min(999999, Math.floor(Number(data.bestEasy) || 0))),
-      bestClassic: Math.max(0, Math.min(999999, Math.floor(Number(data.bestClassic) || 0))),
-      bestTurbo: Math.max(0, Math.min(999999, Math.floor(Number(data.bestTurbo) || 0))),
-      unlockedNameColors: Array.isArray(data.unlockedNameColors)
-        ? data.unlockedNameColors.slice(0, 120).map((x) => String(x).slice(0, 40))
-        : ['name_default'],
-      equippedNameColor:
-        typeof data.equippedNameColor === 'string'
-          ? data.equippedNameColor.slice(0, 40)
-          : 'name_default',
-      leveledBodyType:
-        data.leveledBodyType === 'slim' || data.leveledBodyType === 'chubby'
-          ? data.leveledBodyType
-          : data.bodyType === 'slim' || data.bodyType === 'chubby'
-            ? data.bodyType
-            : 'normal',
-      leveledEquipped: {
-        hat: String(data.leveledEquippedHat || data.equippedHat || 'hat_none').slice(0, 40),
-        glasses: String(data.leveledEquippedGlasses || data.equippedGlasses || 'glasses_none').slice(0, 40),
-        skin: String(data.leveledEquippedSkin || data.equippedSkin || 'skin_classic').slice(0, 40),
-        trail: String(data.leveledEquippedTrail || data.equippedTrail || 'trail_none').slice(0, 40),
-        suit: String(data.leveledEquippedSuit || 'suit_none').slice(0, 40),
-        pet: String(data.leveledEquippedPet || data.equippedPet || 'pet_none').slice(0, 40),
-      },
-      leveledEquippedNameColor:
-        typeof data.leveledEquippedNameColor === 'string'
-          ? data.leveledEquippedNameColor.slice(0, 40)
-          : typeof data.equippedNameColor === 'string'
-            ? data.equippedNameColor.slice(0, 40)
-            : 'name_default',
-      unlockedAchievements: Array.isArray(data.unlockedAchievements)
-        ? data.unlockedAchievements.slice(0, 120).map((x) => String(x).slice(0, 40))
-        : [],
-      bestLeveledCleanFlightSec: Math.max(
-        0,
-        Math.min(999999, Math.floor(Number(data.bestLeveledCleanFlightSec) || 0))
-      ),
-      crateInventory: {
-        standard: Math.max(0, Math.min(9999, Math.floor(Number(data.crateInventory?.standard) || 0))),
-        epic: Math.max(0, Math.min(9999, Math.floor(Number(data.crateInventory?.epic) || 0))),
-        mythic: Math.max(0, Math.min(9999, Math.floor(Number(data.crateInventory?.mythic) || 0))),
-        outfit: Math.max(0, Math.min(9999, Math.floor(Number(data.crateInventory?.outfit) || 0))),
-        leveled_outfit: Math.max(
-          0,
-          Math.min(9999, Math.floor(Number(data.crateInventory?.leveled_outfit) || 0))
-        ),
-        special: Math.max(
-          0,
-          Math.min(9999, Math.floor(Number(data.crateInventory?.special) || 0))
-        ),
-        toon_chaos: Math.max(
-          0,
-          Math.min(9999, Math.floor(Number(data.crateInventory?.toon_chaos) || 0))
-        ),
-        toon_pet: Math.max(
-          0,
-          Math.min(9999, Math.floor(Number(data.crateInventory?.toon_pet) || 0))
-        ),
-        toon_costume: Math.max(
-          0,
-          Math.min(9999, Math.floor(Number(data.crateInventory?.toon_costume) || 0))
-        ),
-      },
-      savedCharacters: Array.isArray(data.savedCharacters)
-        ? (data.savedCharacters as unknown[]).slice(0, 12).map((raw, idx) => {
-            const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-            const eq = (r.equipped && typeof r.equipped === 'object' ? r.equipped : {}) as Record<string, unknown>;
-            return {
-              id: String(r.id || `preset_${idx}`).slice(0, 48),
-              name: String(r.name || `Kombin #${idx + 1}`).slice(0, 24),
-              bodyType: r.bodyType === 'slim' || r.bodyType === 'chubby' ? r.bodyType : 'normal',
-              equipped: {
-                hat: String(eq.hat || 'hat_none').slice(0, 40),
-                glasses: String(eq.glasses || 'glasses_none').slice(0, 40),
-                skin: String(eq.skin || 'skin_classic').slice(0, 40),
-                trail: String(eq.trail || 'trail_none').slice(0, 40),
-                suit: String(eq.suit || 'suit_none').slice(0, 40),
-                pet: String(eq.pet || 'pet_none').slice(0, 40),
-              },
-              nameColorId: String(r.nameColorId || 'name_default').slice(0, 40),
-              savedAtMs: Math.max(0, Math.floor(Number(r.savedAtMs) || Date.now())),
-            };
-          })
-        : [],
-      playerXp: Math.max(0, Math.min(9999999, Math.floor(Number(data.playerXp) || 0))),
-      totalGamesPlayed: Math.max(0, Math.min(999999, Math.floor(Number(data.totalGamesPlayed) || 0))),
-      totalPipesPassed: Math.max(0, Math.min(9999999, Math.floor(Number(data.totalPipesPassed) || 0))),
-      totalBossesDefeated: Math.max(0, Math.min(999999, Math.floor(Number(data.totalBossesDefeated) || 0))),
-      claimedPlayerLevelRewards: Array.isArray(data.claimedPlayerLevelRewards)
-        ? Array.from(new Set(data.claimedPlayerLevelRewards.map((n) => Math.floor(Number(n) || 0)).filter((n) => n >= 1))).slice(0, 50)
-        : [],
-      profileCustomization: sanitizeProfileCustomization(data.profileCustomization),
-      unlockedProfileIds: Array.isArray(data.unlockedProfileIds)
-        ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 200)
-        : [...DEFAULT_UNLOCKED_PROFILE_IDS],
-      battlePass: sanitizeBattlePassState(data.battlePass),
-      friends: Array.isArray(data.friends)
-        ? (data.friends as unknown[]).slice(0, 50).map((raw) => {
-            const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-            return {
-              uid: String(f.uid || '').slice(0, 128),
-              displayName: String(f.displayName || 'Oyuncu').slice(0, 30),
-              addedAtMs: Math.max(0, Math.floor(Number(f.addedAtMs) || Date.now())),
-            };
-          }).filter((f) => f.uid.length > 0)
-        : [],
-      updatedAtMs,
-    };
+    return parseCloudUserProgressDoc(snap.data() as Record<string, unknown>);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
     return null;
   }
+}
+
+export function subscribeCloudUserProgress(
+  uid: string,
+  onData: (progress: CloudUserProgress | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = `users/${uid}`;
+  const ref = doc(db, 'users', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      // Ignore local pending write echoes from the same client
+      if (snap.metadata.hasPendingWrites) return;
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(parseCloudUserProgressDoc(snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
 }
 
 interface PendingCloudSaveEntry {
@@ -987,6 +1031,9 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       displayName: String(f.displayName || 'Oyuncu').slice(0, 30),
       addedAtMs: safeNum(f.addedAtMs || Date.now(), 0, 9999999999999),
     }));
+
+  const safeSecretQuests = sanitizeSecretQuestState(progress.secretQuests);
+  const safeDailyLogin = sanitizeDailyLoginState(progress.dailyLogin);
 
   try {
     await setDoc(doc(db, 'users', uid), {
@@ -1079,6 +1126,8 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       unlockedProfileIds: safeUnlockedProfileIds,
       battlePass: safeBattlePass,
       friends: safeFriends,
+      secretQuests: safeSecretQuests,
+      dailyLogin: safeDailyLogin,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1636,11 +1685,19 @@ export function subscribeBannedLists(
   };
 }
 
+function normalizeLeaderboardKey(name: string): string {
+  return name.trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ');
+}
+
+function isRegisteredUidString(uid: string): boolean {
+  return uid.startsWith('acct_');
+}
+
 export function deduplicateLeaderboardEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
   const creatorCandidates = entries.filter(
     (e) => e.uid === CREATOR_UID || e.isCreator || isReservedCreatorName(e.displayName)
   );
-  const nonCreators: LeaderboardEntry[] = [];
+  const rawNonCreators: LeaderboardEntry[] = [];
   const seenUids = new Set<string>();
 
   for (const entry of entries) {
@@ -1649,11 +1706,51 @@ export function deduplicateLeaderboardEntries(entries: LeaderboardEntry[]): Lead
     }
     if (seenUids.has(entry.uid)) continue;
     seenUids.add(entry.uid);
-    nonCreators.push(entry);
+    rawNonCreators.push(entry);
   }
 
+  // Collapse duplicate guest/legacy entries sharing the exact same display name (including guest rows matching a registered acct_ account).
+  // Distinct registered acct_... accounts remain separate.
+  const registeredByName = new Map<string, LeaderboardEntry>();
+  for (const e of rawNonCreators) {
+    if (isRegisteredUidString(e.uid)) {
+      const key = normalizeLeaderboardKey(e.displayName);
+      if (key && !registeredByName.has(key)) {
+        registeredByName.set(key, e);
+      }
+    }
+  }
+
+  const bestGuestByName = new Map<string, LeaderboardEntry>();
+  const dedupedNonCreators: LeaderboardEntry[] = [];
+  for (const e of rawNonCreators) {
+    const key = normalizeLeaderboardKey(e.displayName);
+    if (isRegisteredUidString(e.uid)) {
+      dedupedNonCreators.push(e);
+      continue;
+    }
+    if (key && registeredByName.has(key)) {
+      // Drop orphaned guest/legacy row that shares its name with a registered account
+      continue;
+    }
+    if (!key) {
+      dedupedNonCreators.push(e);
+      continue;
+    }
+    const existing = bestGuestByName.get(key);
+    if (!existing) {
+      bestGuestByName.set(key, e);
+    } else if (
+      e.bestScore > existing.bestScore ||
+      (e.bestScore === existing.bestScore && Boolean(e.hasCustomName) && !existing.hasCustomName)
+    ) {
+      bestGuestByName.set(key, e);
+    }
+  }
+  bestGuestByName.forEach((guestEntry) => dedupedNonCreators.push(guestEntry));
+
   if (creatorCandidates.length === 0) {
-    return nonCreators.sort((a, b) => b.bestScore - a.bestScore);
+    return dedupedNonCreators.sort((a, b) => b.bestScore - a.bestScore);
   }
 
   // Prefer the canonical acct_kyrmaniacraft doc; collapse duplicate creator docs (e.g. old Google Auth UID) into one row
@@ -1672,19 +1769,23 @@ export function deduplicateLeaderboardEntries(entries: LeaderboardEntry[]): Lead
     isCreator: true,
   };
 
-  return [collapsedCreator, ...nonCreators].sort((a, b) => b.bestScore - a.bestScore);
+  return [collapsedCreator, ...dedupedNonCreators].sort((a, b) => b.bestScore - a.bestScore);
 }
 
-export async function cleanupDuplicateCreatorLeaderboardEntries(
+export async function cleanupDuplicateLeaderboardEntries(
   user: GameUser
-): Promise<{ removedCount: number; highestMergedScore: number }> {
+): Promise<{ removedCount: number; leveledRemovedCount: number; highestMergedScore: number }> {
   if (!isUserCreator(user)) {
-    return { removedCount: 0, highestMergedScore: 0 };
+    return { removedCount: 0, leveledRemovedCount: 0, highestMergedScore: 0 };
   }
+
+  let removedCount = 0;
+  let leveledRemovedCount = 0;
+  let highestMergedScore = 0;
 
   try {
     const snap = await getDocs(
-      query(collection(db, 'leaderboard'), orderBy('bestScore', 'desc'), limit(50))
+      query(collection(db, 'leaderboard'), orderBy('bestScore', 'desc'), limit(200))
     );
     const docsList = snap.docs.map((d) => ({
       id: d.id,
@@ -1692,40 +1793,164 @@ export async function cleanupDuplicateCreatorLeaderboardEntries(
       displayName: String(d.data().displayName || ''),
       bestScore: Number(d.data().bestScore) || 0,
       isCreator: Boolean(d.data().isCreator),
+      hasCustomName: Boolean(d.data().hasCustomName),
     }));
 
-    const duplicates = docsList.filter(
+    const toDeleteIds = new Set<string>();
+
+    // 1. Collapse duplicate creator docs
+    const creatorDups = docsList.filter(
       (d) => d.id !== CREATOR_UID && (d.isCreator || isReservedCreatorName(d.displayName))
     );
-    if (duplicates.length === 0) {
-      return { removedCount: 0, highestMergedScore: 0 };
-    }
-
     const canonicalDoc = docsList.find((d) => d.id === CREATOR_UID);
-    const highestDupCreatorScore = duplicates.reduce(
+    highestMergedScore = creatorDups.reduce(
       (max, d) => (d.isCreator ? Math.max(max, d.bestScore) : max),
       canonicalDoc?.bestScore ?? 0
     );
-
-    if (canonicalDoc && highestDupCreatorScore > canonicalDoc.bestScore) {
+    if (canonicalDoc && highestMergedScore > canonicalDoc.bestScore) {
       await updateDoc(doc(db, 'leaderboard', CREATOR_UID), {
-        bestScore: Math.min(999999, Math.floor(highestDupCreatorScore)),
+        bestScore: Math.min(999999, Math.floor(highestMergedScore)),
         updatedAt: serverTimestamp(),
       }).catch(() => {});
     }
+    creatorDups.forEach((d) => toDeleteIds.add(d.id));
 
-    await Promise.all(
-      duplicates.map((dup) => deleteDoc(doc(db, 'leaderboard', dup.id)).catch(() => {}))
+    // 2. Collapse duplicate guest / legacy rows sharing same display name
+    const registeredNames = new Set(
+      docsList
+        .filter((d) => isRegisteredUidString(d.id))
+        .map((d) => normalizeLeaderboardKey(d.displayName))
+        .filter(Boolean)
     );
+    const nonRegisteredByName = new Map<string, (typeof docsList)[number][]>();
+    for (const d of docsList) {
+      if (toDeleteIds.has(d.id) || isRegisteredUidString(d.id)) continue;
+      const key = normalizeLeaderboardKey(d.displayName);
+      if (!key) continue;
+      if (registeredNames.has(key)) {
+        toDeleteIds.add(d.id);
+        continue;
+      }
+      const list = nonRegisteredByName.get(key) || [];
+      list.push(d);
+      nonRegisteredByName.set(key, list);
+    }
+    nonRegisteredByName.forEach((group) => {
+      if (group.length <= 1) return;
+      group.sort((a, b) => {
+        if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+        return Number(b.hasCustomName) - Number(a.hasCustomName);
+      });
+      for (let i = 1; i < group.length; i++) {
+        toDeleteIds.add(group[i].id);
+      }
+    });
 
-    return {
-      removedCount: duplicates.length,
-      highestMergedScore: highestDupCreatorScore,
-    };
+    if (toDeleteIds.size > 0) {
+      await Promise.all(
+        Array.from(toDeleteIds).map((id) => deleteDoc(doc(db, 'leaderboard', id)).catch(() => {}))
+      );
+      removedCount = toDeleteIds.size;
+    }
   } catch {
-    return { removedCount: 0, highestMergedScore: 0 };
+    // Ignore classic cleanup errors and still clean leveled
   }
+
+  try {
+    const lvlSnap = await getDocs(
+      query(collection(db, 'leveled_leaderboard'), orderBy('maxLevel', 'desc'), limit(200))
+    );
+    const lvlList = lvlSnap.docs.map((d) => ({
+      id: d.id,
+      uid: String(d.data().uid || d.id),
+      displayName: String(d.data().displayName || ''),
+      maxLevel: Math.max(1, Number(d.data().maxLevel) || 1),
+      completedLevels: Math.max(0, Number(d.data().completedLevels) || 0),
+      bestLevelScore: Math.max(0, Number(d.data().bestLevelScore) || 0),
+      isCreator: Boolean(d.data().isCreator),
+      hasCustomName: Boolean(d.data().hasCustomName),
+    }));
+
+    const toDeleteLvlIds = new Set<string>();
+    const creatorLvlDups = lvlList.filter(
+      (d) => d.id !== CREATOR_UID && (d.isCreator || isReservedCreatorName(d.displayName))
+    );
+    const canonicalLvlDoc = lvlList.find((d) => d.id === CREATOR_UID);
+    if (canonicalLvlDoc && creatorLvlDups.length > 0) {
+      const mergedMaxLvl = creatorLvlDups.reduce(
+        (m, d) => (d.isCreator ? Math.max(m, d.maxLevel) : m),
+        canonicalLvlDoc.maxLevel
+      );
+      const mergedCompleted = creatorLvlDups.reduce(
+        (m, d) => (d.isCreator ? Math.max(m, d.completedLevels) : m),
+        canonicalLvlDoc.completedLevels
+      );
+      const mergedBestScore = creatorLvlDups.reduce(
+        (m, d) => (d.isCreator ? Math.max(m, d.bestLevelScore) : m),
+        canonicalLvlDoc.bestLevelScore
+      );
+      if (
+        mergedMaxLvl > canonicalLvlDoc.maxLevel ||
+        mergedCompleted > canonicalLvlDoc.completedLevels ||
+        mergedBestScore > canonicalLvlDoc.bestLevelScore
+      ) {
+        await updateDoc(doc(db, 'leveled_leaderboard', CREATOR_UID), {
+          maxLevel: mergedMaxLvl,
+          completedLevels: mergedCompleted,
+          bestLevelScore: mergedBestScore,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    }
+    creatorLvlDups.forEach((d) => toDeleteLvlIds.add(d.id));
+
+    const registeredLvlNames = new Set(
+      lvlList
+        .filter((d) => isRegisteredUidString(d.id))
+        .map((d) => normalizeLeaderboardKey(d.displayName))
+        .filter(Boolean)
+    );
+    const nonRegisteredLvlByName = new Map<string, (typeof lvlList)[number][]>();
+    for (const d of lvlList) {
+      if (toDeleteLvlIds.has(d.id) || isRegisteredUidString(d.id)) continue;
+      const key = normalizeLeaderboardKey(d.displayName);
+      if (!key) continue;
+      if (registeredLvlNames.has(key)) {
+        toDeleteLvlIds.add(d.id);
+        continue;
+      }
+      const list = nonRegisteredLvlByName.get(key) || [];
+      list.push(d);
+      nonRegisteredLvlByName.set(key, list);
+    }
+    nonRegisteredLvlByName.forEach((group) => {
+      if (group.length <= 1) return;
+      group.sort((a, b) => {
+        if (b.maxLevel !== a.maxLevel) return b.maxLevel - a.maxLevel;
+        if (b.completedLevels !== a.completedLevels) return b.completedLevels - a.completedLevels;
+        return b.bestLevelScore - a.bestLevelScore;
+      });
+      for (let i = 1; i < group.length; i++) {
+        toDeleteLvlIds.add(group[i].id);
+      }
+    });
+
+    if (toDeleteLvlIds.size > 0) {
+      await Promise.all(
+        Array.from(toDeleteLvlIds).map((id) =>
+          deleteDoc(doc(db, 'leveled_leaderboard', id)).catch(() => {})
+        )
+      );
+      leveledRemovedCount = toDeleteLvlIds.size;
+    }
+  } catch {
+    // Ignore leveled cleanup errors
+  }
+
+  return { removedCount, leveledRemovedCount, highestMergedScore };
 }
+
+export const cleanupDuplicateCreatorLeaderboardEntries = cleanupDuplicateLeaderboardEntries;
 
 export function subscribeLeaderboard(
   onData: (entries: LeaderboardEntry[]) => void,
@@ -1981,7 +2206,7 @@ export function deduplicateLeveledLeaderboardEntries(
   const creatorCandidates = entries.filter(
     (e) => e.uid === CREATOR_UID || e.isCreator || isReservedCreatorName(e.displayName)
   );
-  const nonCreators: LeveledLeaderboardEntry[] = [];
+  const rawNonCreators: LeveledLeaderboardEntry[] = [];
   const seenUids = new Set<string>();
 
   for (const entry of entries) {
@@ -1990,11 +2215,45 @@ export function deduplicateLeveledLeaderboardEntries(
     }
     if (seenUids.has(entry.uid)) continue;
     seenUids.add(entry.uid);
-    nonCreators.push(entry);
+    rawNonCreators.push(entry);
   }
 
+  const registeredByName = new Map<string, LeveledLeaderboardEntry>();
+  for (const e of rawNonCreators) {
+    if (isRegisteredUidString(e.uid)) {
+      const key = normalizeLeaderboardKey(e.displayName);
+      if (key && !registeredByName.has(key)) {
+        registeredByName.set(key, e);
+      }
+    }
+  }
+
+  const bestGuestByName = new Map<string, LeveledLeaderboardEntry>();
+  const dedupedNonCreators: LeveledLeaderboardEntry[] = [];
+  for (const e of rawNonCreators) {
+    const key = normalizeLeaderboardKey(e.displayName);
+    if (isRegisteredUidString(e.uid)) {
+      dedupedNonCreators.push(e);
+      continue;
+    }
+    if (key && registeredByName.has(key)) {
+      continue;
+    }
+    if (!key) {
+      dedupedNonCreators.push(e);
+      continue;
+    }
+    const existing = bestGuestByName.get(key);
+    if (!existing) {
+      bestGuestByName.set(key, e);
+    } else if (sortFn(e, existing) < 0) {
+      bestGuestByName.set(key, e);
+    }
+  }
+  bestGuestByName.forEach((guestEntry) => dedupedNonCreators.push(guestEntry));
+
   if (creatorCandidates.length === 0) {
-    return nonCreators.sort(sortFn);
+    return dedupedNonCreators.sort(sortFn);
   }
 
   const canonical =
@@ -2005,6 +2264,10 @@ export function deduplicateLeveledLeaderboardEntries(
     (max, e) => (e.isCreator || e.uid === CREATOR_UID ? Math.max(max, e.maxLevel) : max),
     canonical.maxLevel
   );
+  const highestCompleted = creatorCandidates.reduce(
+    (max, e) => (e.isCreator || e.uid === CREATOR_UID ? Math.max(max, e.completedLevels) : max),
+    canonical.completedLevels
+  );
   const highestScore = creatorCandidates.reduce(
     (max, e) => (e.isCreator || e.uid === CREATOR_UID ? Math.max(max, e.bestLevelScore) : max),
     canonical.bestLevelScore
@@ -2013,11 +2276,12 @@ export function deduplicateLeveledLeaderboardEntries(
   const collapsedCreator: LeveledLeaderboardEntry = {
     ...canonical,
     maxLevel: highestLevel,
+    completedLevels: highestCompleted,
     bestLevelScore: highestScore,
     isCreator: true,
   };
 
-  return [collapsedCreator, ...nonCreators].sort(sortFn);
+  return [collapsedCreator, ...dedupedNonCreators].sort(sortFn);
 }
 
 export function subscribeLeveledLeaderboard(

@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Download,
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
   Gauge,
   LayoutGrid,
   LogIn,
   Music,
+  RefreshCw,
   Settings,
   Smartphone,
   Sparkles,
@@ -35,6 +38,10 @@ interface SettingsModalProps {
   isGuest: boolean;
   onOpenGuestRename: () => void;
   onOpenAuth: () => void;
+  cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  lastCloudSyncedAtMs?: number;
+  cloudSyncErrorMsg?: string | null;
+  onSyncCloudNow?: () => Promise<boolean>;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
 }
@@ -81,9 +88,15 @@ export default function SettingsModal({
   isGuest,
   onOpenGuestRename,
   onOpenAuth,
+  cloudSyncStatus = 'idle',
+  lastCloudSyncedAtMs = 0,
+  cloudSyncErrorMsg = null,
+  onSyncCloudNow,
   canInstallPwa = false,
   onInstallPwa,
 }: SettingsModalProps) {
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
   if (!isOpen) return null;
 
   return (
@@ -312,44 +325,113 @@ export default function SettingsModal({
           </div>
 
           {/* Player Name & Account Quick Actions */}
-          <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[11px] text-slate-400">
-                {isGuest ? 'Misafir Oyuncu İsmin' : 'Hesap İsmin'}
+          <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] text-slate-400">
+                  {isGuest ? 'Misafir Oyuncu (Sadece Bu Cihaz)' : 'Kayıtlı Bulut Hesabın'}
+                </div>
+                <StyledPlayerName
+                  name={playerName || 'Misafir Fil'}
+                  colorId={equippedNameColor}
+                  effectId={equippedNameEffectId}
+                  className="text-sm font-extrabold truncate block"
+                />
               </div>
-              <StyledPlayerName
-                name={playerName || 'Misafir Fil'}
-                colorId={equippedNameColor}
-                effectId={equippedNameEffectId}
-                className="text-sm font-extrabold truncate block"
-              />
-            </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {isGuest && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isGuest && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenGuestRename();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold cursor-pointer touch-manipulation"
+                  >
+                    <UserPen className="w-3.5 h-3.5" />
+                    <span>İsim Seç</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
-                    onOpenGuestRename();
+                    onOpenAuth();
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold cursor-pointer touch-manipulation"
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer touch-manipulation"
                 >
-                  <UserPen className="w-3.5 h-3.5" />
-                  <span>İsim Seç</span>
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{isGuest ? 'Buluta Bağla' : 'Hesap'}</span>
                 </button>
+              </div>
+            </div>
+
+            {/* Cloud Sync Status & Manual Sync / Backup Controls */}
+            <div className="pt-2.5 border-t border-slate-700/70 flex flex-col gap-2">
+              {isGuest ? (
+                <div className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-400/35 flex items-start gap-2 text-[11px] text-amber-100">
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <span>
+                    Misafir hesapta eşyaların sadece bu cihaza kaydedilir! Telefonda da eşyalarının
+                    gelmesi ve silinmemesi için yukarıdan <strong>Buluta Bağla</strong>&apos;ya basıp
+                    e-posta hesabı oluştur.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/75 border border-slate-700/70">
+                  <div className="flex items-center gap-2 min-w-0 text-[11px]">
+                    {cloudSyncStatus === 'error' ? (
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    ) : cloudSyncStatus === 'syncing' ? (
+                      <RefreshCw className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">
+                        {cloudSyncStatus === 'error'
+                          ? 'Bulut Eşitleme Hatası'
+                          : cloudSyncStatus === 'syncing'
+                            ? 'Bulutla Eşitleniyor...'
+                            : 'Bulut Kayıt Aktif (Otomatik)'}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {cloudSyncErrorMsg
+                          ? cloudSyncErrorMsg
+                          : lastCloudSyncedAtMs > 0
+                            ? `Son eşitleme: ${new Date(lastCloudSyncedAtMs).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                            : 'PC & telefon arası anlık eşitleme açık'}
+                      </div>
+                    </div>
+                  </div>
+                  {onSyncCloudNow && (
+                    <button
+                      type="button"
+                      disabled={cloudSyncStatus === 'syncing'}
+                      onClick={async () => {
+                        const ok = await onSyncCloudNow();
+                        setBackupNotice(
+                          ok
+                            ? 'Tüm eşya, fıstık ve ilerlemen bulutla eşitlendi ✓'
+                            : 'Buluta bağlanılamadı; internetini kontrol edip tekrar dene.'
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>Şimdi Eşitle</span>
+                    </button>
+                  )}
+                </div>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenAuth();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer touch-manipulation"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{isGuest ? 'Hesap Bağla' : 'Hesap'}</span>
-              </button>
+
+
+              {backupNotice && (
+                <div className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 rounded-lg px-2.5 py-1.5">
+                  {backupNotice}
+                </div>
+              )}
             </div>
           </div>
 

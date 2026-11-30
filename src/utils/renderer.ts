@@ -9,6 +9,7 @@ import {
   CosmeticItem,
   ELEPHANT_RADIUS,
   ElephantState,
+  EntryEffectState,
   EquippedCosmetics,
   FinishGate,
   FloatingText,
@@ -20,6 +21,11 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../types/game';
+import {
+  drawEntryEffectBack,
+  drawEntryEffectFront,
+  getEntryElephantTransform,
+} from './entryEffects';
 
 interface RenderSceneParams {
   ctx: CanvasRenderingContext2D;
@@ -46,6 +52,7 @@ interface RenderSceneParams {
   time: number;
   flashAlpha: number;
   mobilePerf?: boolean;
+  entryEffect?: EntryEffectState | null;
 }
 
 function adjustHex(hex: string, amount: number): string {
@@ -1450,6 +1457,7 @@ export function renderGameScene({
   time,
   flashAlpha,
   mobilePerf = false,
+  entryEffect = null,
 }: RenderSceneParams) {
   const biome = getBiomeTheme(
     biomeScoreOverride !== undefined ? biomeScoreOverride : score,
@@ -1785,7 +1793,44 @@ export function renderGameScene({
     ctx.restore();
   }
 
-  // 11. Elephant + Trailing Pet Companion
+  // 11. Entry Effect (Back Layer) + Elephant + Trailing Pet + Entry Effect (Front Layer)
+  const entryTransform = getEntryElephantTransform(entryEffect);
+  if (entryEffect) {
+    drawEntryEffectBack(ctx, entryEffect, elephant.x, elephant.y, time, mobilePerf);
+  }
+
+  ctx.save();
+  if (
+    entryTransform.scaleX !== 1 ||
+    entryTransform.scaleY !== 1 ||
+    entryTransform.alpha !== 1
+  ) {
+    ctx.globalAlpha = entryTransform.alpha;
+    ctx.translate(elephant.x, elephant.y);
+    ctx.scale(entryTransform.scaleX, entryTransform.scaleY);
+    ctx.translate(-elephant.x, -elephant.y);
+  }
+
+  if (entryTransform.glowColor && entryTransform.glowAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = entryTransform.glowAlpha;
+    const g = ctx.createRadialGradient(
+      elephant.x,
+      elephant.y,
+      4,
+      elephant.x,
+      elephant.y,
+      entryTransform.glowRadius
+    );
+    g.addColorStop(0, entryTransform.glowColor);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(elephant.x, elephant.y, entryTransform.glowRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   const petItem = COSMETIC_BY_ID[equipped.pet || 'pet_none'];
   if (petItem && petItem.shape !== 'none') {
     const hoverY = Math.sin(time * 5.2) * 7 + Math.max(-10, Math.min(10, -elephant.vy * 0.02));
@@ -1800,6 +1845,11 @@ export function renderGameScene({
     );
   }
   drawElephant(ctx, elephant, bodyType, equipped, hasShield, time, mobilePerf);
+  ctx.restore();
+
+  if (entryEffect) {
+    drawEntryEffectFront(ctx, entryEffect, elephant.x, elephant.y, time, mobilePerf);
+  }
 
   // 12. Floating Texts
   for (const ft of floatingTexts) {
@@ -1818,7 +1868,14 @@ export function renderGameScene({
     ctx.restore();
   }
 
-  // 13. Collision Flash
+  // 13. Collision & Entry Flash
+  if (entryTransform.flashTint && entryTransform.flashAlpha > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = entryTransform.flashAlpha;
+    ctx.fillStyle = entryTransform.flashTint;
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    ctx.restore();
+  }
   if (flashAlpha > 0.01) {
     ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
@@ -2884,6 +2941,18 @@ function getSuitLegColors(suitShape: string): { fill: string; stroke: string } {
       return { fill: '#334155', stroke: '#0F172A' };
     case 'cosmic_wiz':
       return { fill: '#312E81', stroke: '#0F172A' };
+    case 'secret_aurora_cloak':
+      return { fill: '#0F766E', stroke: '#042F2E' };
+    case 'secret_shadow_assassin':
+      return { fill: '#18181B', stroke: '#F43F5E' };
+    case 'secret_ancient_dragon':
+      return { fill: '#7F1D1D', stroke: '#FACC15' };
+    case 'secret_solar_pharaoh':
+      return { fill: '#B45309', stroke: '#451A03' };
+    case 'secret_star_guardian':
+      return { fill: '#312E81', stroke: '#FDE047' };
+    case 'secret_void_runes':
+      return { fill: '#020617', stroke: '#22D3EE' };
     default:
       return { fill: '#0F172A', stroke: '#020617' };
   }
@@ -4042,6 +4111,169 @@ function drawElephantSuitOverlay(
       ctx.arc(sx, sy, 1.3, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (suitShape === 'secret_aurora_cloak') {
+    // Northern Lights shimmering teal-to-violet knight tunic + diamond crest
+    const aurGrad = ctx.createLinearGradient(-22, -4, 22, 22);
+    aurGrad.addColorStop(0, '#0D9488');
+    aurGrad.addColorStop(0.5, '#0F766E');
+    aurGrad.addColorStop(1, '#581C87');
+    ctx.fillStyle = aurGrad;
+    drawBaseTorsoPath(-1);
+    ctx.fill();
+
+    ctx.strokeStyle = '#5EEAD4';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-16, 7);
+    ctx.quadraticCurveTo(0, 14, 18, 8);
+    ctx.stroke();
+
+    ctx.fillStyle = '#E0F2FE';
+    ctx.strokeStyle = '#2DD4BF';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(8, 5);
+    ctx.lineTo(13, 10);
+    ctx.lineTo(8, 15);
+    ctx.lineTo(3, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (suitShape === 'secret_shadow_assassin') {
+    // Sleek obsidian ninja-assassin chestplate with crimson sash + kunai badge
+    const shGrad = ctx.createLinearGradient(-20, -4, 20, 22);
+    shGrad.addColorStop(0, '#27272A');
+    shGrad.addColorStop(0.6, '#09090B');
+    shGrad.addColorStop(1, '#020617');
+    ctx.fillStyle = shGrad;
+    drawBaseTorsoPath(-1);
+    ctx.fill();
+
+    ctx.fillStyle = '#E11D48';
+    ctx.beginPath();
+    ctx.moveTo(-18, 6);
+    ctx.lineTo(20, 14);
+    ctx.lineTo(16, 19);
+    ctx.lineTo(-22, 11);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#FB7185';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-6, 5);
+    ctx.lineTo(6, 15);
+    ctx.moveTo(6, 5);
+    ctx.lineTo(-6, 15);
+    ctx.stroke();
+  } else if (suitShape === 'secret_ancient_dragon') {
+    // Crimson dragon-scale armor plates with molten gold chest core
+    const drGrad = ctx.createLinearGradient(-22, -4, 20, 22);
+    drGrad.addColorStop(0, '#B91C1C');
+    drGrad.addColorStop(0.55, '#7F1D1D');
+    drGrad.addColorStop(1, '#450A0A');
+    ctx.fillStyle = drGrad;
+    drawBaseTorsoPath(-1);
+    ctx.fill();
+
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.5;
+    for (const [sx, sy] of [
+      [-10, 8],
+      [-2, 12],
+      [6, 9],
+      [-14, 15],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4.2, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(10, 10, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(9.4, 9.4, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (suitShape === 'secret_solar_pharaoh') {
+    // Royal Sun-Gold & Turquoise Lapiz Pharaoh collar-breastplate
+    const phGrad = ctx.createLinearGradient(-20, -4, 20, 22);
+    phGrad.addColorStop(0, '#FEF08A');
+    phGrad.addColorStop(0.45, '#F59E0B');
+    phGrad.addColorStop(1, '#92400E');
+    ctx.fillStyle = phGrad;
+    drawBaseTorsoPath(-1);
+    ctx.fill();
+
+    // Turquoise & cobalt Egyptian pectoral stripes
+    ctx.fillStyle = '#06B6D4';
+    ctx.fillRect(-16, 6, 34, 3.5);
+    ctx.fillStyle = '#1E3A8A';
+    ctx.fillRect(-14, 11.5, 30, 3);
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(8, 10, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (suitShape === 'secret_star_guardian') {
+    // Celestial Star-Guardian gold-trimmed royal indigo tunic + twinkling star
+    const sgGrad = ctx.createLinearGradient(-20, -4, 20, 22);
+    sgGrad.addColorStop(0, '#4F46E5');
+    sgGrad.addColorStop(0.6, '#312E81');
+    sgGrad.addColorStop(1, '#1E1B4B');
+    ctx.fillStyle = sgGrad;
+    drawBaseTorsoPath(-1);
+    ctx.fill();
+
+    ctx.fillStyle = '#FDE047';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const rr = i % 2 === 0 ? 5.6 : 2.3;
+      const aa = (Math.PI * i) / 4;
+      const px = 7 + Math.cos(aa) * rr;
+      const py = 11 + Math.sin(aa) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-18, 15);
+    ctx.lineTo(18, 15);
+    ctx.stroke();
+  } else if (suitShape === 'secret_void_runes') {
+    // Obsidian Void Emperor coat with glowing cyan-violet arcane runes
+    const vrGrad = ctx.createLinearGradient(-20, -4, 20, 22);
+    vrGrad.addColorStop(0, '#0F172A');
+    vrGrad.addColorStop(0.5, '#020617');
+    vrGrad.addColorStop(1, '#1E1B4B');
+    ctx.fillStyle = vrGrad;
+    drawBaseTorsoPath(-1);
+    ctx.fill();
+
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(4, 5);
+    ctx.lineTo(11, 10);
+    ctx.lineTo(4, 15);
+    ctx.lineTo(11, 18);
+    ctx.moveTo(-10, 7);
+    ctx.lineTo(-5, 13);
+    ctx.lineTo(-10, 17);
+    ctx.stroke();
+
+    ctx.fillStyle = '#A855F7';
+    ctx.beginPath();
+    ctx.arc(8, 10, 2.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.restore();
@@ -4317,6 +4549,55 @@ function drawElephantSuitOverlay(
     ctx.beginPath();
     ctx.arc(10, 3.5, 2.4, 0, Math.PI * 2);
     ctx.fill();
+  } else if (suitShape === 'secret_aurora_cloak') {
+    ctx.fillStyle = '#14B8A6';
+    ctx.strokeStyle = '#A855F7';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-15, -2.5, 29, 7, 3.5);
+    ctx.fill();
+    ctx.stroke();
+  } else if (suitShape === 'secret_shadow_assassin') {
+    ctx.fillStyle = '#09090B';
+    ctx.strokeStyle = '#F43F5E';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-15, 2);
+    ctx.lineTo(-17, -7);
+    ctx.lineTo(13, 3);
+    ctx.lineTo(6, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (suitShape === 'secret_ancient_dragon') {
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#7F1D1D';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-15, -2.5, 29, 6.8, 3);
+    ctx.fill();
+    ctx.stroke();
+  } else if (suitShape === 'secret_solar_pharaoh') {
+    ctx.fillStyle = '#06B6D4';
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-15, -2.5, 29, 7, 3.4);
+    ctx.fill();
+    ctx.stroke();
+  } else if (suitShape === 'secret_star_guardian' || suitShape === 'secret_void_runes') {
+    ctx.fillStyle = suitShape === 'secret_void_runes' ? '#020617' : '#312E81';
+    ctx.strokeStyle = suitShape === 'secret_void_runes' ? '#22D3EE' : '#FDE047';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-15, 2);
+    ctx.lineTo(-18, -8);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(13, 4);
+    ctx.lineTo(6, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   } else {
     // Clean tailored shoulder/collar seam for all other suits
     ctx.beginPath();
@@ -4328,7 +4609,7 @@ function drawElephantSuitOverlay(
   ctx.restore();
 }
 
-function drawElephant(
+export function drawElephant(
   ctx: CanvasRenderingContext2D,
   elephant: ElephantState,
   bodyType: BodyType,
@@ -4733,6 +5014,99 @@ function drawElephant(
     ctx.ellipse(0, 0, 32, 10, 0, Math.PI, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  } else if (activeSuitShape === 'secret_aurora_cloak') {
+    // Shimmering teal & violet aurora knight cape
+    const capeGrad = ctx.createLinearGradient(-44, 0, -6, 16);
+    capeGrad.addColorStop(0, '#A855F7');
+    capeGrad.addColorStop(0.5, '#2DD4BF');
+    capeGrad.addColorStop(1, '#0F766E');
+    ctx.fillStyle = capeGrad;
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-9, 1);
+    ctx.quadraticCurveTo(-27, 2 + wave1 * 0.75, -45, 9 + wave2 * 0.9);
+    ctx.lineTo(-36, 19 + wave2 * 0.85);
+    ctx.quadraticCurveTo(-20, 12 + wave1 * 0.5, -6, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (activeSuitShape === 'secret_shadow_assassin') {
+    // Twin tattered crimson-edged ninja shadow scarves
+    ctx.fillStyle = '#09090B';
+    ctx.strokeStyle = '#F43F5E';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-9, 2);
+    ctx.quadraticCurveTo(-28, 3 + wave1 * 0.75, -47, 7 + wave2 * 0.9);
+    ctx.lineTo(-39, 12 + wave2 * 0.8);
+    ctx.lineTo(-45, 18 + wave1 * 0.85);
+    ctx.quadraticCurveTo(-24, 12 + wave1 * 0.55, -7, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (activeSuitShape === 'secret_ancient_dragon') {
+    // Fiery dragon wings fanning behind the elephant
+    ctx.save();
+    ctx.translate(-12, -1);
+    for (let w = 0; w < 2; w++) {
+      ctx.save();
+      ctx.rotate(-0.45 + w * 0.42 + Math.sin(time * 9 + w) * 0.14);
+      ctx.fillStyle = w === 0 ? '#DC2626' : '#991B1B';
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-22, -10);
+      ctx.lineTo(-28, -2);
+      ctx.lineTo(-18, 4);
+      ctx.lineTo(-7, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (activeSuitShape === 'secret_solar_pharaoh') {
+    // Radiant golden sun-disc halo + royal cobalt ribbon cape
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(-2, -1, 27, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#1E3A8A';
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-9, 2);
+    ctx.quadraticCurveTo(-27, 4 + wave1 * 0.7, -43, 11 + wave2 * 0.8);
+    ctx.lineTo(-34, 19 + wave2 * 0.75);
+    ctx.quadraticCurveTo(-20, 12 + wave1 * 0.5, -6, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (activeSuitShape === 'secret_star_guardian' || activeSuitShape === 'secret_void_runes') {
+    ctx.fillStyle = activeSuitShape === 'secret_void_runes' ? '#020617' : '#312E81';
+    ctx.strokeStyle = activeSuitShape === 'secret_void_runes' ? '#22D3EE' : '#FDE047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-9, 1);
+    ctx.quadraticCurveTo(-28, 2 + wave1 * 0.8, -46, 9 + wave2 * 0.9);
+    ctx.lineTo(-37, 20 + wave2 * 0.85);
+    ctx.quadraticCurveTo(-21, 12 + wave1 * 0.55, -6, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(-1, 1);
+    ctx.rotate((activeSuitShape === 'secret_void_runes' ? -0.42 : 0.42) + Math.sin(time * 2.3) * 0.14);
+    ctx.strokeStyle = activeSuitShape === 'secret_void_runes' ? '#A855F7' : '#FDE047';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 33, 10.5, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   } else if (!isWearingSuit) {
     ctx.fillStyle = scarfColor;
     ctx.strokeStyle = outlineColor;
@@ -5009,6 +5383,116 @@ function drawElephant(
       for (const sx of [-17, -9, -1]) {
         ctx.fillRect(sx, -18, 4.5, 16);
       }
+    } else if (skinItem.shape === 'secret_moonlight_pearl') {
+      // Iridescent moonlight crescent shimmer + pearl sparkles
+      const mpGrad = ctx.createRadialGradient(-8, -8, 2, 0, 0, 24);
+      mpGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+      mpGrad.addColorStop(0.55, 'rgba(199, 210, 254, 0.25)');
+      mpGrad.addColorStop(1, 'rgba(253, 230, 138, 0.35)');
+      ctx.fillStyle = mpGrad;
+      ctx.fillRect(-26, -22, 52, 44);
+      ctx.fillStyle = '#FEF9C3';
+      for (const [px, py, pr] of [
+        [-11, -8, 1.8],
+        [4, -10, 1.4],
+        [-3, 9, 1.6],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (skinItem.shape === 'secret_twilight_flame') {
+      // Dusk violet upper gradient with fiery amber ember streaks
+      const tfGrad = ctx.createLinearGradient(-22, -18, 20, 18);
+      tfGrad.addColorStop(0, '#4C1D95');
+      tfGrad.addColorStop(0.55, '#EA580C');
+      tfGrad.addColorStop(1, '#FACC15');
+      ctx.fillStyle = tfGrad;
+      ctx.fillRect(-26, -22, 52, 44);
+      ctx.fillStyle = '#FEF08A';
+      for (const [fx, fy] of [
+        [-14, -6],
+        [2, 5],
+        [-6, 11],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (skinItem.shape === 'secret_emerald_dragon') {
+      // Imperial emerald dragon scales with golden rim glint
+      ctx.strokeStyle = '#A7F3D0';
+      ctx.lineWidth = 1.4;
+      for (const [sx, sy] of [
+        [-15, -7],
+        [-5, -9],
+        [5, -7],
+        [-10, 3],
+        [1, 5],
+        [11, 2],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.4, 0.15, Math.PI - 0.15);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(-5, -1, 1.7, 0, Math.PI * 2);
+      ctx.arc(6, 7, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (skinItem.shape === 'secret_cosmic_sapphire') {
+      // Deep sapphire star-nebula coat with cyan constellation lines
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -8);
+      ctx.lineTo(-3, -2);
+      ctx.lineTo(9, -9);
+      ctx.moveTo(-3, -2);
+      ctx.lineTo(4, 10);
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      for (const [cx, cy] of [
+        [-14, -8],
+        [-3, -2],
+        [9, -9],
+        [4, 10],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (skinItem.shape === 'secret_platinum_lightning') {
+      // Brushed platinum chrome with electric-cyan lightning fissures
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(-6, -9, 13, 5, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0EA5E9';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(-16, -6);
+      ctx.lineTo(-6, -1);
+      ctx.lineTo(-9, 5);
+      ctx.lineTo(4, 11);
+      ctx.moveTo(4, -10);
+      ctx.lineTo(10, -2);
+      ctx.stroke();
+    } else if (skinItem.shape === 'secret_royal_marble') {
+      // Dark obsidian marble inlaid with luxury 24k gold kintsugi veins
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(-20, -10);
+      ctx.quadraticCurveTo(-8, -2, 0, 5);
+      ctx.quadraticCurveTo(9, 10, 17, 3);
+      ctx.moveTo(-12, 12);
+      ctx.quadraticCurveTo(-2, 4, 8, -11);
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(0, 5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -5623,6 +6107,21 @@ function drawElephant(
     ctx.fillStyle = '#22D3EE';
     ctx.beginPath();
     ctx.arc(Math.cos(oa) * 32, Math.sin(oa) * 10, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else if (activeSuitShape === 'secret_star_guardian' || activeSuitShape === 'secret_void_runes') {
+    ctx.save();
+    ctx.translate(-1, 1);
+    ctx.rotate((activeSuitShape === 'secret_void_runes' ? -0.42 : 0.42) + Math.sin(time * 2.3) * 0.14);
+    ctx.strokeStyle = activeSuitShape === 'secret_void_runes' ? '#22D3EE' : '#FDE047';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 33, 10.5, 0, 0, Math.PI);
+    ctx.stroke();
+    const oa = time * 3.1;
+    ctx.fillStyle = activeSuitShape === 'secret_void_runes' ? '#A855F7' : '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(Math.cos(oa) * 33, Math.sin(oa) * 10.5, 3.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -6538,6 +7037,136 @@ function drawElephantGlasses(
     ctx.fillRect(eyeX - 6, eyeY - 1.5, 13, 1.8);
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(eyeX - 4, eyeY - 3.6, 8, 1.2);
+  } else if (item.shape === 'secret_emerald_cyber') {
+    // Sleek angled emerald cyberpunk combat visor
+    ctx.strokeStyle = '#064E3B';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 15.5, eyeY - 1);
+    ctx.lineTo(eyeX - 8, eyeY - 1);
+    ctx.stroke();
+    const eGrad = ctx.createLinearGradient(eyeX - 8, eyeY - 5, eyeX + 10, eyeY + 4);
+    eGrad.addColorStop(0, '#059669');
+    eGrad.addColorStop(0.55, '#34D399');
+    eGrad.addColorStop(1, '#A7F3D0');
+    ctx.fillStyle = eGrad;
+    ctx.strokeStyle = '#022C22';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 9, eyeY - 5.2);
+    ctx.lineTo(eyeX + 11, eyeY - 6.5);
+    ctx.lineTo(eyeX + 7, eyeY + 3.8);
+    ctx.lineTo(eyeX - 7, eyeY + 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ECFDF5';
+    ctx.fillRect(eyeX - 4, eyeY - 2.6, 9, 1.5);
+  } else if (item.shape === 'secret_chrono_monocle') {
+    // Steampunk brass clockwork monocle with cyan lens + tiny gold chain
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 6, eyeY + 5);
+    ctx.quadraticCurveTo(eyeX - 11, eyeY + 10, eyeX - 14, eyeY + 5);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(eyeX, eyeY, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(eyeX, eyeY);
+    ctx.lineTo(eyeX, eyeY - 4.2);
+    ctx.moveTo(eyeX, eyeY);
+    ctx.lineTo(eyeX + 3.4, eyeY + 1.4);
+    ctx.stroke();
+  } else if (item.shape === 'secret_galaxy_mirror') {
+    // Deep violet cosmic mirror shades with twin twinkling nebula stars
+    ctx.strokeStyle = '#F472B6';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 15, eyeY - 1);
+    ctx.lineTo(eyeX - 8, eyeY - 1);
+    ctx.stroke();
+    const gGrad = ctx.createLinearGradient(eyeX - 9, eyeY - 5, eyeX + 9, eyeY + 5);
+    gGrad.addColorStop(0, '#312E81');
+    gGrad.addColorStop(0.5, '#7C3AED');
+    gGrad.addColorStop(1, '#EC4899');
+    ctx.fillStyle = gGrad;
+    ctx.strokeStyle = '#E9D5FF';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(eyeX - 9, eyeY - 5.2, 18, 9.8, 4.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FEF9C3';
+    ctx.beginPath();
+    ctx.arc(eyeX - 3, eyeY - 1, 1.4, 0, Math.PI * 2);
+    ctx.arc(eyeX + 4, eyeY + 1, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.shape === 'secret_dragon_visor') {
+    // Fierce horned dragon eye-visor glowing gold & scarlet
+    ctx.fillStyle = '#991B1B';
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 14, eyeY - 2);
+    ctx.lineTo(eyeX - 5, eyeY - 6.5);
+    ctx.lineTo(eyeX + 10, eyeY - 3.5);
+    ctx.lineTo(eyeX + 6, eyeY + 4.2);
+    ctx.lineTo(eyeX - 7, eyeY + 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.ellipse(eyeX + 1.5, eyeY - 0.5, 4.2, 1.9, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.shape === 'secret_plasma_holo') {
+    // Floating holographic cyan-magenta ring lens with HUD tick marks
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 2.1;
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.beginPath();
+    ctx.roundRect(eyeX - 8, eyeY - 5, 17, 9.5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#E879F9';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 5, eyeY);
+    ctx.lineTo(eyeX + 5, eyeY);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(eyeX + 5, eyeY - 2.2, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.shape === 'secret_sun_mask') {
+    // Golden solar-eclipse masquerade eye mask with radiant flare tip
+    const smGrad = ctx.createLinearGradient(eyeX - 10, eyeY - 6, eyeX + 10, eyeY + 6);
+    smGrad.addColorStop(0, '#FACC15');
+    smGrad.addColorStop(1, '#FB7185');
+    ctx.fillStyle = smGrad;
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 14, eyeY - 1);
+    ctx.lineTo(eyeX - 4, eyeY - 7);
+    ctx.lineTo(eyeX + 10, eyeY - 5);
+    ctx.lineTo(eyeX + 6, eyeY + 4.5);
+    ctx.lineTo(eyeX - 6, eyeY + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.ellipse(eyeX + 1, eyeY - 0.5, 4.2, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -7622,6 +8251,160 @@ function drawElephantHat(ctx: CanvasRenderingContext2D, item: CosmeticItem, time
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(0, -2, 9.2, -2.55, -1.65);
+    ctx.stroke();
+  } else if (item.shape === 'secret_solar_valkyrie') {
+    // Winged golden valkyrie battle helm with radiant sun gem
+    const vGrad = ctx.createLinearGradient(-12, -14, 12, 4);
+    vGrad.addColorStop(0, '#FEF08A');
+    vGrad.addColorStop(0.55, '#F59E0B');
+    vGrad.addColorStop(1, '#B45309');
+    ctx.fillStyle = vGrad;
+    ctx.strokeStyle = '#451A03';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 3, 12, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Side Angelic Wings
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.moveTo(-9, -1);
+    ctx.lineTo(-20, -12);
+    ctx.lineTo(-15, -3);
+    ctx.lineTo(-18, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F43F5E';
+    ctx.beginPath();
+    ctx.arc(2, -4, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.shape === 'secret_shadow_samurai') {
+    // Indigo-black Shogun kabuto helmet with sweeping golden crescent crest
+    ctx.fillStyle = '#1E1B4B';
+    ctx.strokeStyle = '#F43F5E';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 3, 12.5, Math.PI, 0);
+    ctx.lineTo(14.5, 5);
+    ctx.lineTo(-14.5, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.lineTo(-8, -16);
+    ctx.lineTo(0, -9);
+    ctx.lineTo(8, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (item.shape === 'secret_dragon_helm') {
+    // Crimson horned ancient dragon war-helm with amber center scale
+    ctx.fillStyle = '#991B1B';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 3, 12, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Swept dragon horns
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(-5, -6);
+    ctx.quadraticCurveTo(-15, -18, -19, -10);
+    ctx.quadraticCurveTo(-11, -9, -3, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(3, -7);
+    ctx.quadraticCurveTo(10, -17, 15, -11);
+    ctx.quadraticCurveTo(9, -8, 6, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (item.shape === 'secret_frost_phoenix') {
+    // Crystalline sapphire-ice crown with soaring frost feathers
+    const fGrad = ctx.createLinearGradient(0, -18, 0, 4);
+    fGrad.addColorStop(0, '#FFFFFF');
+    fGrad.addColorStop(0.5, '#7DD3FC');
+    fGrad.addColorStop(1, '#0284C7');
+    ctx.fillStyle = fGrad;
+    ctx.strokeStyle = '#0C4A6E';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-12, 3);
+    ctx.lineTo(-10, -11);
+    ctx.lineTo(-4, -3);
+    ctx.lineTo(0, -18);
+    ctx.lineTo(4, -3);
+    ctx.lineTo(10, -11);
+    ctx.lineTo(12, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(0, -7, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.shape === 'secret_aurora_crown') {
+    // Shimmering teal & amethyst aurora tiara with floating crystal orb
+    const aGrad = ctx.createLinearGradient(-12, -14, 12, 4);
+    aGrad.addColorStop(0, '#2DD4BF');
+    aGrad.addColorStop(0.5, '#38BDF8');
+    aGrad.addColorStop(1, '#A855F7');
+    ctx.fillStyle = aGrad;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-12, 2);
+    ctx.lineTo(-8, -10);
+    ctx.lineTo(-3, -4);
+    ctx.lineTo(0, -14);
+    ctx.lineTo(3, -4);
+    ctx.lineTo(8, -10);
+    ctx.lineTo(12, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    const bob = Math.sin(time * 4) * 1.4;
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.arc(0, -18 + bob, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.shape === 'secret_void_emperor') {
+    // Dark void obsidian crown with floating cyan-violet diamond core
+    ctx.fillStyle = '#020617';
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-13, 3);
+    ctx.lineTo(-12, -12);
+    ctx.lineTo(-5, -3);
+    ctx.lineTo(0, -16);
+    ctx.lineTo(5, -3);
+    ctx.lineTo(12, -12);
+    ctx.lineTo(13, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    const bob = Math.sin(time * 4.5) * 1.5;
+    ctx.fillStyle = '#A855F7';
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -21 + bob);
+    ctx.lineTo(3.2, -17 + bob);
+    ctx.lineTo(0, -13 + bob);
+    ctx.lineTo(-3.2, -17 + bob);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
   }
 

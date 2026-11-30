@@ -445,4 +445,63 @@
   animation: profileBgDrift 10s ease-in-out infinite;
 }
 
+@keyframes modalSettleIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
 
+.animate-modal-settle {
+  animation: modalSettleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes dolapTabEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dolapCardEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-dolap-tab {
+  animation: dolapTabEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dolap-card {
+  animation: dolapCardEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-modal-settle,
+  .animate-dolap-tab,
+  .animate-dolap-card,
+  .animate-level-card,
+  .animate-level-badge,
+  .animate-level-badge-delayed,
+  .animate-level-float,
+  .avatar-frame-spin,
+  .avatar-frame-spin-fast,
+  .avatar-frame-pulse,
+  .profile-bg-animated {
+    animation: none !important;
+  }
+}

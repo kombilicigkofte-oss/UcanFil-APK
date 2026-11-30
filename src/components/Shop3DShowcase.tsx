@@ -1819,6 +1819,8 @@ export default function Shop3DShowcase({
       black: [],
     };
     for (const item of COSMETIC_CATALOG) {
+      if (item.secretQuestOnly) continue;
+      if (item.hiddenUntilUnlocked && !unlockedSet.has(item.id)) continue;
       if (item.cost === 0 && !item.dropOnly) continue; // skip free "none/classic" defaults
       if (item.leveledOnly && gameMode !== 'leveled') continue;
       map[item.category].push(item);
@@ -1830,7 +1832,7 @@ export default function Shop3DShowcase({
       }
     }
     return map;
-  }, [gameMode]);
+  }, [gameMode, unlockedSet]);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const chestOpenRef = useRef<boolean>(false);

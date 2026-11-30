@@ -43,7 +43,11 @@ export default function CosmeticSellModal({
 
   const sellableItems = useMemo(() => {
     return COSMETIC_CATALOG.filter(
-      (item) => unlockedSet.has(item.id) && item.cost > 0 && !item.dropOnly
+      (item) =>
+        unlockedSet.has(item.id) &&
+        item.cost > 0 &&
+        !item.dropOnly &&
+        !item.secretQuestOnly
     );
   }, [unlockedSet]);
 

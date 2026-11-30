@@ -225,6 +225,24 @@ service cloud.firestore {
         && (!('archives' in bp) || (bp.archives is list && bp.archives.size() <= 24));
     }
 
+    function isValidSecretQuestsMap(sq) {
+      return sq is map
+        && sq.keys().hasAll(['progress', 'claimedIds'])
+        && sq.keys().hasOnly(['progress', 'claimedIds'])
+        && sq.progress is map && sq.progress.size() <= 30
+        && sq.claimedIds is list && sq.claimedIds.size() <= 30;
+    }
+
+    function isValidDailyLoginMap(dl) {
+      return dl is map
+        && dl.keys().hasAll(['lastClaimDateKey', 'streak', 'totalDaysClaimed', 'cycleDay'])
+        && dl.keys().hasOnly(['lastClaimDateKey', 'streak', 'totalDaysClaimed', 'cycleDay'])
+        && dl.lastClaimDateKey is string && dl.lastClaimDateKey.size() <= 12
+        && dl.streak is number && dl.streak >= 0 && dl.streak <= 9999
+        && dl.totalDaysClaimed is number && dl.totalDaysClaimed >= 0 && dl.totalDaysClaimed <= 9999
+        && dl.cycleDay is number && dl.cycleDay >= 0 && dl.cycleDay <= 7;
+    }
+
     function isValidUserProgressBase(data, userId) {
       return data.keys().hasAll(['uid', 'peanutBank', 'bodyType', 'unlockedIds', 'updatedAt'])
         && data.keys().hasOnly([
@@ -240,6 +258,7 @@ service cloud.firestore {
           'crateInventory', 'savedCharacters',
           'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
           'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
+          'secretQuests', 'dailyLogin',
           'updatedAt'
         ])
         && data.uid == userId
@@ -294,7 +313,9 @@ service cloud.firestore {
         && (!('profileCustomization' in data) || isValidProfileCustomizationMap(data.profileCustomization))
         && (!('unlockedProfileIds' in data) || (data.unlockedProfileIds is list && data.unlockedProfileIds.size() <= 200))
         && (!('battlePass' in data) || isValidBattlePassMap(data.battlePass))
-        && (!('friends' in data) || (data.friends is list && data.friends.size() <= 50));
+        && (!('friends' in data) || (data.friends is list && data.friends.size() <= 50))
+        && (!('secretQuests' in data) || isValidSecretQuestsMap(data.secretQuests))
+        && (!('dailyLogin' in data) || isValidDailyLoginMap(data.dailyLogin));
     }
 
     function isValidUserProgress(data, userId) {
@@ -329,7 +350,7 @@ service cloud.firestore {
     function crateDeltaValidForKey(key) {
       let prev = ('crateInventory' in existing()) ? crateVal(existing().crateInventory, key) : 0;
       let next = ('crateInventory' in incoming()) ? crateVal(incoming().crateInventory, key) : 0;
-      return next <= prev + 100;
+      return next <= prev + 500;
     }
 
     function crateOpenPeanutAllowance() {
@@ -512,7 +533,7 @@ service cloud.firestore {
           isCreatorUid(userId)
           || (
             (isRegisteredStandardUid(userId) || isGuestUid(userId))
-            && incoming().peanutBank <= 250000
+            && incoming().peanutBank <= 1000000
             && incoming().unlockedIds.size() <= 1000
             && (!('unlockedLevel' in incoming()) || incoming().unlockedLevel <= 100)
             && (!('completedLevels' in incoming()) || incoming().completedLevels <= 100)
@@ -576,6 +597,7 @@ service cloud.firestore {
           'crateInventory', 'savedCharacters',
           'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
           'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
+          'secretQuests', 'dailyLogin',
           'updatedAt'
         ])
         && incoming().diff(existing()).addedKeys().hasOnly([
@@ -591,6 +613,7 @@ service cloud.firestore {
           'crateInventory', 'savedCharacters',
           'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
           'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
+          'secretQuests', 'dailyLogin',
           'updatedAt'
         ]);
       allow delete: if false;

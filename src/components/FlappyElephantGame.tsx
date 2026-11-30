@@ -12,6 +12,7 @@ import {
   Crown,
   Flag,
   Flame,
+  Gift,
   Lock,
   LogIn,
   LogOut,
@@ -37,6 +38,7 @@ import {
   COSMETIC_BY_ID,
   COSMETIC_CATALOG,
   DEFAULT_COSMETIC_BY_CATEGORY,
+  SECRET_VAULT_COSMETICS,
   getCosmeticOwnershipSummary,
   getCosmeticSellPrice,
 } from '../data/cosmetics';
@@ -57,6 +59,18 @@ import {
   getServerWeekKey,
   rolloverBattlePassToSeason,
 } from '../data/battlePass';
+import {
+  SECRET_QUESTS,
+  SECRET_QUEST_BY_ID,
+  createEmptySecretQuestState,
+  getSecretQuestClaimableCount,
+} from '../data/secretQuests';
+import {
+  canClaimDailyLoginToday,
+  claimDailyLoginReward,
+  createDefaultDailyLoginState,
+  getNextDailyLoginDayNumber,
+} from '../data/dailyLogin';
 import { getChapterInfo, getLevelConfig } from '../data/levels';
 import { NAME_COLOR_CATALOG, NameColorDefinition } from '../data/nameColors';
 import {
@@ -73,7 +87,7 @@ import {
   banIpManually,
   banPlayerByUidAndIp,
   checkIfBanned,
-  cleanupDuplicateCreatorLeaderboardEntries,
+  cleanupDuplicateLeaderboardEntries,
   deleteLeaderboardEntry,
   deleteLeveledLeaderboardEntry,
   fetchClientIp,
@@ -89,6 +103,7 @@ import {
   submitLeveledLeaderboardScore,
   subscribeAuthState,
   subscribeBannedLists,
+  subscribeCloudUserProgress,
   subscribeLeaderboard,
   subscribeLeveledLeaderboard,
   syncBattlePassServerSeason,
@@ -98,6 +113,8 @@ import {
 import AuthModal from './AuthModal';
 import BattlePassModal from './BattlePassModal';
 import CreatorPanelModal from './CreatorPanelModal';
+import DailyLoginModal from './DailyLoginModal';
+import SecretVaultModal from './SecretVaultModal';
 import {
   ACHIEVEMENT_BY_ID,
   LEVELED_ACHIEVEMENTS,
@@ -123,9 +140,11 @@ import {
   CrateInventoryState,
   CrateTier,
   DIFFICULTY_CONFIGS,
+  DailyLoginState,
   Difficulty,
   ELEPHANT_RADIUS,
   ElephantState,
+  EntryEffectState,
   EquippedCosmetics,
   FinishGate,
   FloatingText,
@@ -145,6 +164,7 @@ import {
   ProfileCustomizationState,
   ProfileItemCategory,
   SavedCharacterPreset,
+  SecretQuestProgressState,
   UpgradesState,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -170,6 +190,7 @@ import {
   UI_THEME_STORAGE_KEY,
   createDefaultProfile,
   flushAllLocalSaveSnapshots,
+  getLastSyncedCloudUpdatedAtMs,
   getPendingDirtyUid,
   loadDailyQuests,
   loadHighScores,
@@ -181,6 +202,7 @@ import {
   saveDailyQuests,
   saveHighScores,
   saveProfile,
+  setLastSyncedCloudUpdatedAtMs,
 } from '../utils/saveSystem';
 import { AudioSettings, soundEngine } from '../utils/sound';
 import AchievementsModal from './AchievementsModal';
@@ -341,6 +363,10 @@ export default function FlappyElephantGame() {
   );
   const [battlePass, setBattlePass] = useState<BattlePassState>(initialProfile.battlePass);
   const [friends, setFriends] = useState<FriendRecord[]>(initialProfile.friends);
+  const [secretQuests, setSecretQuests] = useState<SecretQuestProgressState>(
+    initialProfile.secretQuests
+  );
+  const [dailyLogin, setDailyLogin] = useState<DailyLoginState>(initialProfile.dailyLogin);
   const [serverSeason, setServerSeason] = useState<BattlePassServerSeason>(() =>
     createDefaultServerSeason(Date.now())
   );
@@ -378,6 +404,8 @@ export default function FlappyElephantGame() {
   const [isAchievementsOpen, setIsAchievementsOpen] = useState<boolean>(false);
   const [isIslandsMapOpen, setIsIslandsMapOpen] = useState<boolean>(false);
   const [isCreatorPanelOpen, setIsCreatorPanelOpen] = useState<boolean>(false);
+  const [isSecretVaultOpen, setIsSecretVaultOpen] = useState<boolean>(false);
+  const [isDailyLoginOpen, setIsDailyLoginOpen] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'guest'>('login');
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
@@ -430,6 +458,9 @@ export default function FlappyElephantGame() {
   const [banStatus, setBanStatus] = useState<{ banned: boolean; reason?: string }>({
     banned: false,
   });
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [lastCloudSyncedAtMs, setLastCloudSyncedAtMs] = useState<number>(0);
+  const [cloudSyncErrorMsg, setCloudSyncErrorMsg] = useState<string | null>(null);
   const [bannedIps, setBannedIps] = useState<BannedIpRecord[]>([]);
   const [bannedUids, setBannedUids] = useState<BannedUidRecord[]>([]);
   const [hasActiveShield, setHasActiveShield] = useState<boolean>(false);
@@ -523,6 +554,9 @@ export default function FlappyElephantGame() {
   const unlockedProfileIdsRef = useRef<string[]>(initialProfile.unlockedProfileIds);
   const battlePassRef = useRef<BattlePassState>(initialProfile.battlePass);
   const friendsRef = useRef<FriendRecord[]>(initialProfile.friends);
+  const secretQuestsRef = useRef<SecretQuestProgressState>(initialProfile.secretQuests);
+  const dailyLoginRef = useRef<DailyLoginState>(initialProfile.dailyLogin);
+  const dailyAutoPopupCheckedRef = useRef<boolean>(false);
   const serverSeasonRef = useRef<BattlePassServerSeason>(serverSeason);
   const serverOffsetMsRef = useRef<number>(0);
   const runBossShieldBrokenRef = useRef<boolean>(false);
@@ -540,6 +574,7 @@ export default function FlappyElephantGame() {
   } | null>(null);
   const isMobileModeRef = useRef<boolean>(isMobileMode);
   const cloudHydratedUidRef = useRef<string | null>(null);
+  const pendingCloudSnapshotRef = useRef<Awaited<ReturnType<typeof fetchCloudUserProgress>> | null>(null);
   const userRef = useRef<GameUser | null>(null);
   const clientIpRef = useRef<{ ipRaw: string; ipKey: string } | null>(null);
   const hasActiveShieldRef = useRef<boolean>(false);
@@ -581,6 +616,7 @@ export default function FlappyElephantGame() {
   const lastFlapShotMsRef = useRef<number>(0);
   const particlesRef = useRef<Particle[]>([]);
   const floatingTextsRef = useRef<FloatingText[]>([]);
+  const entryFxRef = useRef<EntryEffectState | null>(null);
   const cloudsRef = useRef<Cloud[]>(createInitialClouds());
 
   const groundOffsetRef = useRef<number>(0);
@@ -722,6 +758,12 @@ export default function FlappyElephantGame() {
     friendsRef.current = friends;
   }, [friends]);
   useEffect(() => {
+    secretQuestsRef.current = secretQuests;
+  }, [secretQuests]);
+  useEffect(() => {
+    dailyLoginRef.current = dailyLogin;
+  }, [dailyLogin]);
+  useEffect(() => {
     serverSeasonRef.current = serverSeason;
   }, [serverSeason]);
   useEffect(() => {
@@ -827,9 +869,53 @@ export default function FlappyElephantGame() {
       unlockedProfileIds: unlockedProfileIdsRef.current,
       battlePass: battlePassRef.current,
       friends: friendsRef.current,
+      secretQuests: secretQuestsRef.current,
+      dailyLogin: dailyLoginRef.current,
       updatedAtMs: profileUpdatedAtMsRef.current,
     };
   }, []);
+
+  const buildCloudProgressPayload = useCallback(
+    (scores: HighScoreMap = highScoresRef.current) => ({
+      peanutBank: peanutBankRef.current,
+      bodyType: bodyTypeRef.current,
+      unlockedIds: unlockedIdsRef.current,
+      equipped: equippedRef.current,
+      unlockedNameColors: unlockedNameColorsRef.current,
+      equippedNameColor: equippedNameColorRef.current,
+      leveledBodyType: leveledBodyTypeRef.current,
+      leveledEquipped: leveledEquippedRef.current,
+      leveledEquippedNameColor: leveledNameColorRef.current,
+      unlockedAchievements: unlockedAchievementsRef.current,
+      bestLeveledCleanFlightSec: bestLeveledCleanFlightSecRef.current,
+      upgrades: upgradesRef.current,
+      crateInventory: crateInventoryRef.current,
+      savedCharacters: savedCharactersRef.current,
+      dailyQuestsDate: dailyQuestsStateRef.current.dateKey,
+      dailyQuestsProgress: dailyQuestsStateRef.current.progress,
+      dailyQuestsClaimed: dailyQuestsStateRef.current.claimedIds,
+      preferredDifficulty: difficultyRef.current,
+      preferredGameMode: gameModeRef.current,
+      unlockedLevel: unlockedLevelRef.current,
+      completedLevels: completedLevelsRef.current,
+      bestLevelScore: bestLevelScoreRef.current,
+      bestEasy: scores.easy,
+      bestClassic: scores.classic,
+      bestTurbo: scores.turbo,
+      playerXp: playerXpRef.current,
+      totalGamesPlayed: totalGamesPlayedRef.current,
+      totalPipesPassed: totalPipesPassedRef.current,
+      totalBossesDefeated: totalBossesDefeatedRef.current,
+      claimedPlayerLevelRewards: claimedPlayerLevelRewardsRef.current,
+      profileCustomization: profileCustomizationRef.current,
+      unlockedProfileIds: unlockedProfileIdsRef.current,
+      battlePass: battlePassRef.current,
+      friends: friendsRef.current,
+      secretQuests: secretQuestsRef.current,
+      dailyLogin: dailyLoginRef.current,
+    }),
+    []
+  );
 
   const flushPendingCloudSave = useCallback(() => {
     if (cloudFlushTimerRef.current !== null) {
@@ -839,20 +925,193 @@ export default function FlappyElephantGame() {
     const payload = latestCloudPayloadRef.current;
     if (!payload) return;
     latestCloudPayloadRef.current = null;
+    setCloudSyncStatus('syncing');
+    setCloudSyncErrorMsg(null);
     saveCloudUserProgress(payload.uid, payload.progress)
       .then(() => {
         if (lastSavedMutationAtRef.current <= payload.mutationId) {
           markProfileDirtyUid(null);
         }
+        const now = Date.now();
+        setLastSyncedCloudUpdatedAtMs(payload.uid, now);
+        setLastCloudSyncedAtMs(now);
+        setCloudSyncStatus('synced');
+        setCloudSyncErrorMsg(null);
       })
       .catch((err) => {
         markProfileDirtyUid(payload.uid);
         if (!latestCloudPayloadRef.current) {
           latestCloudPayloadRef.current = payload;
         }
+        setCloudSyncStatus('error');
+        setCloudSyncErrorMsg('Bulut kaydı bekletildi — internetini kontrol et.');
         console.warn('Cloud progress save deferred (kept local dirty backup):', err);
       });
   }, []);
+
+  const applyMergedCloudSnapshot = useCallback(
+    (
+      cloud: NonNullable<Awaited<ReturnType<typeof fetchCloudUserProgress>>> | null,
+      targetUser: GameUser,
+      options?: {
+        existingSelf?: LeaderboardEntry | null;
+        existingSelfLeveled?: LeveledLeaderboardEntry | null;
+        isSwitchingRegisteredAccount?: boolean;
+        isNewDeviceForAccount?: boolean;
+      }
+    ) => {
+      const hasPendingLocalDirty =
+        !options?.isSwitchingRegisteredAccount && getPendingDirtyUid() === targetUser.uid;
+      const lastSyncedCloudTs = getLastSyncedCloudUpdatedAtMs(targetUser.uid);
+
+      const mergedResult = mergeCloudAndLocalProgress({
+        localProfile: buildCurrentSavedProfile(),
+        localHighScores: highScoresRef.current,
+        localDailyQuests: dailyQuestsStateRef.current,
+        localSavedCharacters: savedCharactersRef.current,
+        cloud,
+        existingSelf: options?.existingSelf ?? null,
+        existingSelfLeveled: options?.existingSelfLeveled ?? null,
+        isSwitchingRegisteredAccount: Boolean(options?.isSwitchingRegisteredAccount),
+        isNewDeviceForAccount: Boolean(options?.isNewDeviceForAccount),
+        hasPendingLocalDirty,
+        lastSyncedCloudUpdatedAtMs: lastSyncedCloudTs,
+        serverSeason: serverSeasonRef.current,
+        serverNowMs: Date.now() + serverOffsetMsRef.current,
+      });
+
+      const {
+        mergedProfile,
+        mergedHighScores: mergedScores,
+        mergedDailyQuests,
+        mergedSavedCharacters,
+        needsImmediateCloudPush,
+      } = mergedResult;
+
+      highScoresRef.current = mergedScores;
+      setHighScores(mergedScores);
+      saveHighScores(mergedScores);
+
+      const nextUnlockedLvl = mergedProfile.unlockedLevel;
+      const nextCompletedLvls = mergedProfile.completedLevels;
+      const nextBestLvlScore = mergedProfile.bestLevelScore;
+
+      unlockedLevelRef.current = nextUnlockedLvl;
+      selectedLevelRef.current = nextUnlockedLvl;
+      completedLevelsRef.current = nextCompletedLvls;
+      bestLevelScoreRef.current = nextBestLvlScore;
+      setUnlockedLevel(nextUnlockedLvl);
+      setSelectedLevel(nextUnlockedLvl);
+      setCompletedLevels(nextCompletedLvls);
+      setBestLevelScore(nextBestLvlScore);
+
+      profileUpdatedAtMsRef.current = mergedProfile.updatedAtMs;
+      gameModeRef.current = mergedProfile.gameMode;
+      difficultyRef.current = mergedProfile.difficulty;
+      bodyTypeRef.current = mergedProfile.bodyType;
+      equippedRef.current = mergedProfile.equipped;
+      unlockedIdsRef.current = mergedProfile.unlockedIds;
+      unlockedNameColorsRef.current = mergedProfile.unlockedNameColors;
+      equippedNameColorRef.current = mergedProfile.equippedNameColor;
+      leveledBodyTypeRef.current = mergedProfile.leveledBodyType;
+      leveledEquippedRef.current = mergedProfile.leveledEquipped;
+      leveledNameColorRef.current = mergedProfile.leveledEquippedNameColor;
+      unlockedAchievementsRef.current = mergedProfile.unlockedAchievements;
+      bestLeveledCleanFlightSecRef.current = mergedProfile.bestLeveledCleanFlightSec;
+      upgradesRef.current = mergedProfile.upgrades;
+      crateInventoryRef.current = mergedProfile.crateInventory;
+      peanutBankRef.current = mergedProfile.peanutBank;
+      playerXpRef.current = mergedProfile.playerXp;
+      totalGamesPlayedRef.current = mergedProfile.totalGamesPlayed;
+      totalPipesPassedRef.current = mergedProfile.totalPipesPassed;
+      totalBossesDefeatedRef.current = mergedProfile.totalBossesDefeated;
+      claimedPlayerLevelRewardsRef.current = mergedProfile.claimedPlayerLevelRewards;
+      profileCustomizationRef.current = mergedProfile.profileCustomization;
+      unlockedProfileIdsRef.current = mergedProfile.unlockedProfileIds;
+      battlePassRef.current = mergedProfile.battlePass;
+      friendsRef.current = mergedProfile.friends;
+      secretQuestsRef.current = mergedProfile.secretQuests;
+      dailyLoginRef.current = mergedProfile.dailyLogin;
+      dailyQuestsStateRef.current = mergedDailyQuests;
+      savedCharactersRef.current = mergedSavedCharacters;
+
+      setGameMode(mergedProfile.gameMode);
+      setDifficulty(mergedProfile.difficulty);
+      setBodyType(mergedProfile.bodyType);
+      setLeveledBodyType(mergedProfile.leveledBodyType);
+      setEquipped(mergedProfile.equipped);
+      setLeveledEquipped(mergedProfile.leveledEquipped);
+      setPeanutBank(mergedProfile.peanutBank);
+      setUnlockedIds(mergedProfile.unlockedIds);
+      setUnlockedNameColors(mergedProfile.unlockedNameColors);
+      setEquippedNameColor(mergedProfile.equippedNameColor);
+      setLeveledNameColor(mergedProfile.leveledEquippedNameColor);
+      setUnlockedAchievements(mergedProfile.unlockedAchievements);
+      setBestLeveledCleanFlightSec(mergedProfile.bestLeveledCleanFlightSec);
+      setUpgrades(mergedProfile.upgrades);
+      setCrateInventory(mergedProfile.crateInventory);
+      setPlayerXp(mergedProfile.playerXp);
+      setTotalGamesPlayed(mergedProfile.totalGamesPlayed);
+      setTotalPipesPassed(mergedProfile.totalPipesPassed);
+      setTotalBossesDefeated(mergedProfile.totalBossesDefeated);
+      setClaimedPlayerLevelRewards(mergedProfile.claimedPlayerLevelRewards);
+      setProfileCustomization(mergedProfile.profileCustomization);
+      setUnlockedProfileIds(mergedProfile.unlockedProfileIds);
+      setBattlePass(mergedProfile.battlePass);
+      setFriends(mergedProfile.friends);
+      setSecretQuests(mergedProfile.secretQuests);
+      setDailyLogin(mergedProfile.dailyLogin);
+      setDailyQuestsState(mergedDailyQuests);
+      setSavedCharacters(mergedSavedCharacters);
+
+      if (cloud?.updatedAtMs) {
+        setLastSyncedCloudUpdatedAtMs(targetUser.uid, cloud.updatedAtMs);
+        setLastCloudSyncedAtMs(cloud.updatedAtMs);
+      } else {
+        setLastCloudSyncedAtMs(Date.now());
+      }
+      setCloudSyncStatus('synced');
+      setCloudSyncErrorMsg(null);
+      justHydratedSkipEchoRef.current = targetUser.uid;
+
+      flushAllLocalSaveSnapshots({
+        profile: buildCurrentSavedProfile(),
+        highScores: mergedScores,
+        dailyQuests: mergedDailyQuests,
+        savedCharacters: mergedSavedCharacters,
+      });
+
+      return { mergedScores, needsImmediateCloudPush };
+    },
+    [buildCurrentSavedProfile]
+  );
+
+  const handleManualCloudSync = useCallback(async (): Promise<boolean> => {
+    const currentUser = userRef.current;
+    if (!currentUser || currentUser.isGuest) return false;
+    setCloudSyncStatus('syncing');
+    setCloudSyncErrorMsg(null);
+    try {
+      const latestCloud = await fetchCloudUserProgress(currentUser.uid);
+      const { mergedScores, needsImmediateCloudPush } = applyMergedCloudSnapshot(
+        latestCloud,
+        currentUser
+      );
+      if (needsImmediateCloudPush || getPendingDirtyUid() === currentUser.uid || !latestCloud) {
+        await saveCloudUserProgress(currentUser.uid, buildCloudProgressPayload(mergedScores));
+        markProfileDirtyUid(null);
+      }
+      const now = Date.now();
+      setLastSyncedCloudUpdatedAtMs(currentUser.uid, now);
+      setLastCloudSyncedAtMs(now);
+      setCloudSyncStatus('synced');
+      return true;
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudSyncErrorMsg('Bulut bağlantısı başarısız — tekrar dene.');
+      return false;
+    }
+  }, [applyMergedCloudSnapshot, buildCloudProgressPayload]);
 
   useEffect(() => {
     if (!user || user.isGuest || cloudHydratedUid !== user.uid) return;
@@ -863,6 +1122,51 @@ export default function FlappyElephantGame() {
     }, 5000);
     return () => window.clearInterval(retryInterval);
   }, [user, cloudHydratedUid, flushPendingCloudSave]);
+
+  // Real-time cross-device sync listener on users/{uid}: pulls newer PC/mobile changes automatically
+  useEffect(() => {
+    if (!user || user.isGuest || cloudHydratedUid !== user.uid) return;
+    const targetUid = user.uid;
+    const unsubCloud = subscribeCloudUserProgress(
+      targetUid,
+      (cloud) => {
+        if (!cloud) return;
+        const lastSynced = getLastSyncedCloudUpdatedAtMs(targetUid);
+        const incomingTs = cloud.updatedAtMs || 0;
+        if (incomingTs > 0 && lastSynced > 0 && incomingTs <= lastSynced) {
+          return;
+        }
+        if (gameStateRef.current === 'PLAYING') {
+          pendingCloudSnapshotRef.current = cloud;
+          return;
+        }
+        const { mergedScores, needsImmediateCloudPush } = applyMergedCloudSnapshot(
+          cloud,
+          user
+        );
+        if (needsImmediateCloudPush && getPendingDirtyUid() === targetUid) {
+          void saveCloudUserProgress(targetUid, buildCloudProgressPayload(mergedScores))
+            .then(() => {
+              markProfileDirtyUid(null);
+            })
+            .catch(() => {});
+        }
+      },
+      () => {
+        // Ignore transient snapshot errors; foreground refresh handles retries
+      }
+    );
+    return () => unsubCloud();
+  }, [user, cloudHydratedUid, applyMergedCloudSnapshot, buildCloudProgressPayload]);
+
+  // Apply any deferred cloud snapshot as soon as an active flight finishes
+  useEffect(() => {
+    if (gameState === 'PLAYING') return;
+    const queued = pendingCloudSnapshotRef.current;
+    if (!queued || !user || user.isGuest || cloudHydratedUid !== user.uid) return;
+    pendingCloudSnapshotRef.current = null;
+    applyMergedCloudSnapshot(queued, user);
+  }, [gameState, user, cloudHydratedUid, applyMergedCloudSnapshot]);
 
   useEffect(() => {
     const syncFlushAll = () => {
@@ -884,12 +1188,27 @@ export default function FlappyElephantGame() {
       if (latestCloudPayloadRef.current) {
         flushPendingCloudSave();
       }
+      const currentUser = userRef.current;
+      if (currentUser && !currentUser.isGuest && cloudHydratedUidRef.current === currentUser.uid) {
+        void handleManualCloudSync();
+      }
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         syncFlushAll();
-      } else if (document.visibilityState === 'visible' && latestCloudPayloadRef.current) {
-        flushPendingCloudSave();
+      } else if (document.visibilityState === 'visible') {
+        if (latestCloudPayloadRef.current) {
+          flushPendingCloudSave();
+        }
+        const currentUser = userRef.current;
+        if (
+          currentUser &&
+          !currentUser.isGuest &&
+          cloudHydratedUidRef.current === currentUser.uid &&
+          gameStateRef.current !== 'PLAYING'
+        ) {
+          void handleManualCloudSync();
+        }
       }
     };
     window.addEventListener('pagehide', syncFlushAll);
@@ -903,7 +1222,7 @@ export default function FlappyElephantGame() {
       document.removeEventListener('visibilitychange', onVisibility);
       syncFlushAll();
     };
-  }, [buildCurrentSavedProfile, flushPendingCloudSave]);
+  }, [buildCurrentSavedProfile, flushPendingCloudSave, handleManualCloudSync]);
 
   // Server-controlled 30-day Battle Pass Season & Daily/Weekly Quest Rollover sync
   const refreshServerSeason = useCallback(async () => {
@@ -955,6 +1274,9 @@ export default function FlappyElephantGame() {
       bpQuestClaimed: battlePass.questClaimedIds,
       bpSeason: battlePass.seasonNumber,
       friends,
+      secretClaimed: secretQuests.claimedIds,
+      dailyLoginClaimed: dailyLogin.totalDaysClaimed,
+      dailyLoginDate: dailyLogin.lastClaimDateKey,
     });
     const dataSig = JSON.stringify({
       importantSig,
@@ -965,6 +1287,8 @@ export default function FlappyElephantGame() {
       totalPipesPassed,
       totalBossesDefeated,
       battlePass,
+      secretQuests,
+      dailyLogin,
     });
     let hasImportantChange = false;
     let hasAnyMutation = false;
@@ -1021,6 +1345,8 @@ export default function FlappyElephantGame() {
       unlockedProfileIds,
       battlePass,
       friends,
+      secretQuests,
+      dailyLogin,
       updatedAtMs: profileUpdatedAtMsRef.current,
     });
     saveHighScores(highScores);
@@ -1074,6 +1400,8 @@ export default function FlappyElephantGame() {
           unlockedProfileIds,
           battlePass,
           friends,
+          secretQuests,
+          dailyLogin,
         },
       };
 
@@ -1119,6 +1447,8 @@ export default function FlappyElephantGame() {
     unlockedProfileIds,
     battlePass,
     friends,
+    secretQuests,
+    dailyLogin,
     user,
     cloudHydratedUid,
     flushPendingCloudSave,
@@ -1134,18 +1464,20 @@ export default function FlappyElephantGame() {
         highScoresRef.current.turbo
       );
       const lvlProgress = getPlayerLevelProgress(playerXp);
-      submitLeaderboardScore({
-        user,
-        score: bestLocal,
-        difficulty: difficultyRef.current,
-        bodyType,
-        equipped,
-        nameColorId: equippedNameColor,
-        profileCustomization,
-        playerLevel: lvlProgress.level,
-        playerXp,
-        syncOutfitOnly: true,
-      }).catch(() => {});
+      if (bestLocal > 0 || isUserCreator(user)) {
+        submitLeaderboardScore({
+          user,
+          score: bestLocal,
+          difficulty: difficultyRef.current,
+          bodyType,
+          equipped,
+          nameColorId: equippedNameColor,
+          profileCustomization,
+          playerLevel: lvlProgress.level,
+          playerXp,
+          syncOutfitOnly: true,
+        }).catch(() => {});
+      }
       if (unlockedLevelRef.current > 1 || completedLevelsRef.current > 0) {
         submitLeveledLeaderboardScore({
           user,
@@ -1249,7 +1581,7 @@ export default function FlappyElephantGame() {
   }, []);
 
   const grantCreatorEverything = useCallback(() => {
-    const allIds = COSMETIC_CATALOG.map((c) => c.id);
+    const allIds = COSMETIC_CATALOG.filter((c) => !c.secretQuestOnly).map((c) => c.id);
     const allNameColorIds = NAME_COLOR_CATALOG.map((n) => n.id);
     const allProfileItemIds = PROFILE_ITEMS.map((p) => p.id);
     setUnlockedIds((prev) => {
@@ -1284,13 +1616,85 @@ export default function FlappyElephantGame() {
       crateInventoryRef.current = next;
       return next;
     });
-    setUpgrades({
+    const nextUpgrades: UpgradesState = {
       magnetLevel: 5,
       doublePeanutLevel: 5,
       shieldCount: 99,
-    });
+    };
+    upgradesRef.current = nextUpgrades;
+    setUpgrades(nextUpgrades);
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
+  }, []);
+
+  const unlockEverythingAllInOne = useCallback(() => {
+    const allIds = COSMETIC_CATALOG.map((c) => c.id);
+    const allNameColorIds = NAME_COLOR_CATALOG.map((n) => n.id);
+    const allProfileItemIds = PROFILE_ITEMS.map((p) => p.id);
+    const allAchievementIds = LEVELED_ACHIEVEMENTS.map((a) => a.id);
+
+    setUnlockedIds((prev) => {
+      const next = Array.from(new Set([...prev, ...allIds])).sort();
+      unlockedIdsRef.current = next;
+      return next;
+    });
+    unlockedNameColorsRef.current = allNameColorIds;
+    setUnlockedNameColors(allNameColorIds);
+    setUnlockedProfileIds((prev) => {
+      const next = Array.from(new Set([...prev, ...allProfileItemIds])).sort();
+      unlockedProfileIdsRef.current = next;
+      return next;
+    });
+    setUnlockedAchievements((prev) => {
+      const next = Array.from(new Set([...prev, ...allAchievementIds])).slice(0, 120).sort();
+      unlockedAchievementsRef.current = next;
+      return next;
+    });
+
+    const nextProg: Record<string, number> = {};
+    const allQIds: string[] = [];
+    for (const q of SECRET_QUESTS) {
+      nextProg[q.id] = q.target;
+      allQIds.push(q.id);
+    }
+    const nextSecret = { progress: nextProg, claimedIds: allQIds };
+    secretQuestsRef.current = nextSecret;
+    setSecretQuests(nextSecret);
+
+    setPeanutBank((prev) => {
+      const next = Math.max(prev, 999999);
+      peanutBankRef.current = next;
+      return next;
+    });
+    setCrateInventory((prev) => {
+      const next: CrateInventoryState = {
+        standard: Math.min(9999, (prev.standard || 0) + 10),
+        epic: Math.min(9999, (prev.epic || 0) + 10),
+        mythic: Math.min(9999, (prev.mythic || 0) + 10),
+        outfit: Math.min(9999, (prev.outfit || 0) + 10),
+        leveled_outfit: Math.min(9999, (prev.leveled_outfit || 0) + 10),
+        special: Math.min(9999, (prev.special || 0) + 10),
+        toon_chaos: Math.min(9999, (prev.toon_chaos || 0) + 10),
+        toon_pet: Math.min(9999, (prev.toon_pet || 0) + 10),
+        toon_costume: Math.min(9999, (prev.toon_costume || 0) + 10),
+      };
+      crateInventoryRef.current = next;
+      return next;
+    });
+    const maxUpgrades: UpgradesState = {
+      magnetLevel: 5,
+      doublePeanutLevel: 5,
+      shieldCount: 99,
+    };
+    upgradesRef.current = maxUpgrades;
+    setUpgrades(maxUpgrades);
+    setBattlePass((prev) => {
+      const next = { ...prev, isPremium: true };
+      battlePassRef.current = next;
+      return next;
+    });
+    profileUpdatedAtMsRef.current = Date.now();
+    soundEngine.playAchievementUnlock();
   }, []);
 
   const grantSecretTuxedo = useCallback(() => {
@@ -1500,100 +1904,15 @@ export default function FlappyElephantGame() {
         });
       }
 
-      const mergedResult = mergeCloudAndLocalProgress({
-        localProfile: buildCurrentSavedProfile(),
-        localHighScores: highScoresRef.current,
-        localDailyQuests: dailyQuestsStateRef.current,
-        localSavedCharacters: savedCharactersRef.current,
-        cloud,
+      let needsImmediateCloudPush = false;
+      const applied = applyMergedCloudSnapshot(cloud, nextUser, {
         existingSelf,
         existingSelfLeveled,
         isSwitchingRegisteredAccount,
         isNewDeviceForAccount,
-        hasPendingLocalDirty,
-        serverSeason: serverSeasonRef.current,
-        serverNowMs: Date.now() + serverOffsetMsRef.current,
       });
-
-      const {
-        mergedProfile,
-        mergedHighScores: mergedScores,
-        mergedDailyQuests,
-        mergedSavedCharacters,
-      } = mergedResult;
-      let needsImmediateCloudPush = mergedResult.needsImmediateCloudPush;
-
-      highScoresRef.current = mergedScores;
-      setHighScores(mergedScores);
-      saveHighScores(mergedScores);
-
-      const nextUnlockedLvl = mergedProfile.unlockedLevel;
-      const nextCompletedLvls = mergedProfile.completedLevels;
-      const nextBestLvlScore = mergedProfile.bestLevelScore;
-
-      unlockedLevelRef.current = nextUnlockedLvl;
-      selectedLevelRef.current = nextUnlockedLvl;
-      completedLevelsRef.current = nextCompletedLvls;
-      bestLevelScoreRef.current = nextBestLvlScore;
-      setUnlockedLevel(nextUnlockedLvl);
-      setSelectedLevel(nextUnlockedLvl);
-      setCompletedLevels(nextCompletedLvls);
-      setBestLevelScore(nextBestLvlScore);
-
-      profileUpdatedAtMsRef.current = mergedProfile.updatedAtMs;
-      gameModeRef.current = mergedProfile.gameMode;
-      difficultyRef.current = mergedProfile.difficulty;
-      bodyTypeRef.current = mergedProfile.bodyType;
-      equippedRef.current = mergedProfile.equipped;
-      unlockedIdsRef.current = mergedProfile.unlockedIds;
-      unlockedNameColorsRef.current = mergedProfile.unlockedNameColors;
-      equippedNameColorRef.current = mergedProfile.equippedNameColor;
-      leveledBodyTypeRef.current = mergedProfile.leveledBodyType;
-      leveledEquippedRef.current = mergedProfile.leveledEquipped;
-      leveledNameColorRef.current = mergedProfile.leveledEquippedNameColor;
-      unlockedAchievementsRef.current = mergedProfile.unlockedAchievements;
-      bestLeveledCleanFlightSecRef.current = mergedProfile.bestLeveledCleanFlightSec;
-      upgradesRef.current = mergedProfile.upgrades;
-      crateInventoryRef.current = mergedProfile.crateInventory;
-      peanutBankRef.current = mergedProfile.peanutBank;
-      playerXpRef.current = mergedProfile.playerXp;
-      totalGamesPlayedRef.current = mergedProfile.totalGamesPlayed;
-      totalPipesPassedRef.current = mergedProfile.totalPipesPassed;
-      totalBossesDefeatedRef.current = mergedProfile.totalBossesDefeated;
-      claimedPlayerLevelRewardsRef.current = mergedProfile.claimedPlayerLevelRewards;
-      profileCustomizationRef.current = mergedProfile.profileCustomization;
-      unlockedProfileIdsRef.current = mergedProfile.unlockedProfileIds;
-      battlePassRef.current = mergedProfile.battlePass;
-      friendsRef.current = mergedProfile.friends;
-      dailyQuestsStateRef.current = mergedDailyQuests;
-      savedCharactersRef.current = mergedSavedCharacters;
-
-      setGameMode(mergedProfile.gameMode);
-      setDifficulty(mergedProfile.difficulty);
-      setBodyType(mergedProfile.bodyType);
-      setLeveledBodyType(mergedProfile.leveledBodyType);
-      setEquipped(mergedProfile.equipped);
-      setLeveledEquipped(mergedProfile.leveledEquipped);
-      setPeanutBank(mergedProfile.peanutBank);
-      setUnlockedIds(mergedProfile.unlockedIds);
-      setUnlockedNameColors(mergedProfile.unlockedNameColors);
-      setEquippedNameColor(mergedProfile.equippedNameColor);
-      setLeveledNameColor(mergedProfile.leveledEquippedNameColor);
-      setUnlockedAchievements(mergedProfile.unlockedAchievements);
-      setBestLeveledCleanFlightSec(mergedProfile.bestLeveledCleanFlightSec);
-      setUpgrades(mergedProfile.upgrades);
-      setCrateInventory(mergedProfile.crateInventory);
-      setPlayerXp(mergedProfile.playerXp);
-      setTotalGamesPlayed(mergedProfile.totalGamesPlayed);
-      setTotalPipesPassed(mergedProfile.totalPipesPassed);
-      setTotalBossesDefeated(mergedProfile.totalBossesDefeated);
-      setClaimedPlayerLevelRewards(mergedProfile.claimedPlayerLevelRewards);
-      setProfileCustomization(mergedProfile.profileCustomization);
-      setUnlockedProfileIds(mergedProfile.unlockedProfileIds);
-      setBattlePass(mergedProfile.battlePass);
-      setFriends(mergedProfile.friends);
-      setDailyQuestsState(mergedDailyQuests);
-      setSavedCharacters(mergedSavedCharacters);
+      const mergedScores = applied.mergedScores;
+      needsImmediateCloudPush = applied.needsImmediateCloudPush;
 
       try {
         localStorage.setItem(PROFILE_OWNER_UID_KEY, nextUser.uid);
@@ -1643,53 +1962,29 @@ export default function FlappyElephantGame() {
       setCloudHydratedUid(nextUser.uid);
 
       if (needsImmediateCloudPush) {
-        saveCloudUserProgress(nextUser.uid, {
-          peanutBank: peanutBankRef.current,
-          bodyType: bodyTypeRef.current,
-          unlockedIds: unlockedIdsRef.current,
-          equipped: equippedRef.current,
-          unlockedNameColors: unlockedNameColorsRef.current,
-          equippedNameColor: equippedNameColorRef.current,
-          leveledBodyType: leveledBodyTypeRef.current,
-          leveledEquipped: leveledEquippedRef.current,
-          leveledEquippedNameColor: leveledNameColorRef.current,
-          unlockedAchievements: unlockedAchievementsRef.current,
-          bestLeveledCleanFlightSec: bestLeveledCleanFlightSecRef.current,
-          upgrades: upgradesRef.current,
-          crateInventory: crateInventoryRef.current,
-          preferredDifficulty: difficultyRef.current,
-          preferredGameMode: gameModeRef.current,
-          unlockedLevel: unlockedLevelRef.current,
-          completedLevels: completedLevelsRef.current,
-          bestLevelScore: bestLevelScoreRef.current,
-          bestEasy: mergedScores.easy,
-          bestClassic: mergedScores.classic,
-          bestTurbo: mergedScores.turbo,
-          playerXp: playerXpRef.current,
-          totalGamesPlayed: totalGamesPlayedRef.current,
-          totalPipesPassed: totalPipesPassedRef.current,
-          totalBossesDefeated: totalBossesDefeatedRef.current,
-          claimedPlayerLevelRewards: claimedPlayerLevelRewardsRef.current,
-          profileCustomization: profileCustomizationRef.current,
-          unlockedProfileIds: unlockedProfileIdsRef.current,
-          battlePass: battlePassRef.current,
-          friends: friendsRef.current,
-          savedCharacters: savedCharactersRef.current,
-          dailyQuestsDate: dailyQuestsStateRef.current.dateKey,
-          dailyQuestsProgress: dailyQuestsStateRef.current.progress,
-          dailyQuestsClaimed: dailyQuestsStateRef.current.claimedIds,
-        })
+        setCloudSyncStatus('syncing');
+        saveCloudUserProgress(nextUser.uid, buildCloudProgressPayload(mergedScores))
           .then(() => {
             if (lastSavedMutationAtRef.current === 0) {
               markProfileDirtyUid(null);
             }
+            const now = Date.now();
+            setLastSyncedCloudUpdatedAtMs(nextUser.uid, now);
+            setLastCloudSyncedAtMs(now);
+            setCloudSyncStatus('synced');
+            setCloudSyncErrorMsg(null);
           })
           .catch(() => {
             markProfileDirtyUid(nextUser.uid);
+            setCloudSyncStatus('error');
+            setCloudSyncErrorMsg('Bulut eşitleme bekletildi — Ayarlar > Şimdi Eşitle dene.');
           });
       }
 
       const bestLocal = Math.max(mergedScores.easy, mergedScores.classic, mergedScores.turbo);
+      const nextUnlockedLvl = unlockedLevelRef.current;
+      const nextCompletedLvls = completedLevelsRef.current;
+      const nextBestLvlScore = bestLevelScoreRef.current;
       const lvlProgress = getPlayerLevelProgress(playerXpRef.current);
       try {
         const syncRes = await submitLeaderboardScore({
@@ -1738,7 +2033,7 @@ export default function FlappyElephantGame() {
       }
 
       if (creator) {
-        cleanupDuplicateCreatorLeaderboardEntries(nextUser)
+        cleanupDuplicateLeaderboardEntries(nextUser)
           .then(({ highestMergedScore }) => {
             if (highestMergedScore > bestLocal) {
               const boosted = {
@@ -1840,7 +2135,33 @@ export default function FlappyElephantGame() {
       unsub();
       if (unsubBanned) unsubBanned();
     };
-  }, [buildCurrentSavedProfile, grantCreatorEverything]);
+  }, [applyMergedCloudSnapshot, buildCloudProgressPayload, buildCurrentSavedProfile, grantCreatorEverything]);
+
+  // Auto-open Daily Login Rewards calendar once on launch when today's reward is claimable
+  useEffect(() => {
+    if (dailyAutoPopupCheckedRef.current) return;
+    if (gameState !== 'TITLE_MENU') return;
+    if (banStatus.banned) return;
+    if (isAuthModalOpen || isGuestNameModalOpen) return;
+    if (user && !user.isGuest && cloudHydratedUid !== user.uid) return;
+
+    const timer = window.setTimeout(() => {
+      if (dailyAutoPopupCheckedRef.current) return;
+      dailyAutoPopupCheckedRef.current = true;
+      const todayKey = getTodayDateKey();
+      if (canClaimDailyLoginToday(dailyLoginRef.current, todayKey)) {
+        setIsDailyLoginOpen(true);
+      }
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [
+    banStatus.banned,
+    cloudHydratedUid,
+    gameState,
+    isAuthModalOpen,
+    isGuestNameModalOpen,
+    user,
+  ]);
 
   // Subscribe to real-time Klasik & Seviyeli Leaderboards
   useEffect(() => {
@@ -2293,45 +2614,109 @@ export default function FlappyElephantGame() {
     });
   }, []);
 
-  const spawnEntryEffect = useCallback((x: number, y: number) => {
-    const entryId = profileCustomizationRef.current.entryAnimId || 'ea_none';
-    if (entryId === 'ea_none') return;
-    const palette =
-      entryId === 'ea_bp_prem_15'
-        ? ['#22D3EE', '#A855F7', '#E0F2FE']
-        : entryId === 'ea_bp_prem_30'
-          ? ['#FACC15', '#F97316', '#FFFFFF']
-          : ['#F43F5E', '#38BDF8', '#FACC15', '#A855F7'];
-    const ringCount = entryId === 'ea_bp_prem_47' ? 22 : 16;
-    for (let i = 0; i < ringCount; i++) {
-      const ang = (Math.PI * 2 * i) / ringCount;
-      const spd = 110 + Math.random() * 140;
-      particlesRef.current.push({
-        x,
-        y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        size: 4.5 + Math.random() * 3,
-        life: 0.65,
-        maxLife: 0.65,
-        color: palette[i % palette.length],
-        type: i % 4 === 0 ? 'ring' : 'spark',
-      });
-    }
-    floatingTextsRef.current.push({
-      x: x + 18,
-      y: Math.max(60, y - 34),
-      text:
+  const spawnEntryEffect = useCallback(
+    (x: number, y: number, overrideId?: string, driftSpeedOverride?: number) => {
+      const entryId = overrideId || profileCustomizationRef.current.entryAnimId || 'ea_none';
+      const duration =
         entryId === 'ea_bp_prem_47'
-          ? 'İMPARATOR GİRİŞİ!'
+          ? 1.42
+          : entryId === 'ea_bp_prem_30' || entryId === 'ea_plasma_thunder'
+            ? 1.24
+            : entryId === 'ea_none'
+              ? 0.62
+              : 1.12;
+
+      entryFxRef.current = {
+        id: entryId,
+        originX: x,
+        originY: y,
+        elapsed: 0,
+        duration,
+        driftSpeed: driftSpeedOverride ?? 128,
+      };
+      soundEngine.playEntryAnimation(entryId);
+
+      if (entryId === 'ea_none') {
+        for (let i = 0; i < 8; i++) {
+          const spread = (i - 3.5) * 0.22;
+          particlesRef.current.push({
+            x: x - 12,
+            y: y + (Math.random() - 0.5) * 26,
+            vx: -Math.cos(spread) * (130 + Math.random() * 90),
+            vy: Math.sin(spread) * 65,
+            size: 2.8 + Math.random() * 1.8,
+            life: 0.42,
+            maxLife: 0.42,
+            color: i % 2 === 0 ? '#E0F2FE' : '#7DD3FC',
+            type: 'puff',
+          });
+        }
+        return;
+      }
+
+      const palette =
+        entryId === 'ea_bp_prem_15'
+          ? ['#22D3EE', '#A855F7', '#E0F2FE']
           : entryId === 'ea_bp_prem_30'
-            ? 'METEOR KALKIŞI!'
-            : 'SİBER IŞINLANMA!',
-      color: palette[0],
-      life: 1.0,
-      maxLife: 1.0,
-    });
-  }, []);
+            ? ['#FACC15', '#F97316', '#FEF08A', '#FFFFFF']
+            : entryId === 'ea_plasma_thunder'
+              ? ['#38BDF8', '#E0F2FE', '#FDE047']
+              : entryId === 'ea_cloud_burst'
+                ? ['#FACC15', '#34D399', '#FEF9C3']
+                : ['#F43F5E', '#38BDF8', '#FACC15', '#A855F7'];
+
+      const count =
+        entryId === 'ea_bp_prem_47'
+          ? 28
+          : entryId === 'ea_bp_prem_30'
+            ? 24
+            : 20;
+
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+        const spd = 125 + Math.random() * 175;
+        const glyph: Particle['glyph'] =
+          entryId === 'ea_bp_prem_15' && i % 4 === 0
+            ? 'binary'
+            : (entryId === 'ea_plasma_thunder' || entryId === 'ea_bp_prem_30') && i % 5 === 0
+              ? 'lightning_bolt'
+              : entryId === 'ea_bp_prem_47' && i % 5 === 0
+                ? 'golden_ring'
+                : undefined;
+        particlesRef.current.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          size: glyph ? 4.8 + Math.random() * 2.2 : 3.5 + Math.random() * 3.2,
+          life: 0.72 + Math.random() * 0.22,
+          maxLife: 0.94,
+          color: palette[i % palette.length],
+          type: !glyph && i % 4 === 0 ? 'ring' : 'spark',
+          glyph,
+        });
+      }
+
+      const labelMap: Record<string, string> = {
+        ea_bp_prem_47: 'İMPARATOR PORTALI!',
+        ea_bp_prem_30: 'METEOR İNİŞİ!',
+        ea_bp_prem_15: 'SİBER IŞINLANMA!',
+        ea_plasma_thunder: 'ŞİMŞEK ÇAKIŞI!',
+        ea_cloud_burst: 'FISTIK FIRTINASI!',
+      };
+      if (labelMap[entryId]) {
+        floatingTextsRef.current.push({
+          x: x + 16,
+          y: Math.max(58, y - 38),
+          text: labelMap[entryId],
+          color: palette[0],
+          life: 1.05,
+          maxLife: 1.05,
+        });
+      }
+    },
+    []
+  );
 
   const spawnWinEffect = useCallback(
     (x: number, y: number) => {
@@ -2377,8 +2762,7 @@ export default function FlappyElephantGame() {
         spawnScoreEffect(el.x + 12, el.y - 16, '+1 SKOR!');
         soundEngine.playScore();
       } else if (fxType === 'entry') {
-        spawnEntryEffect(el.x, el.y);
-        soundEngine.playCrateUnlock();
+        spawnEntryEffect(el.x, el.y, undefined, 26);
       } else {
         spawnWinEffect(el.x, el.y);
         soundEngine.playLevelComplete(true);
@@ -2625,6 +3009,130 @@ export default function FlappyElephantGame() {
       });
     }
   }, []);
+
+  const advanceSecretQuests = useCallback(
+    (updates: Array<{ id: string; mode: 'set' | 'add'; value: number }>) => {
+      if (updates.length === 0) return;
+      setSecretQuests((prev) => {
+        const nextProgress = { ...prev.progress };
+        let changed = false;
+        let completedQuestTitle: string | null = null;
+        for (const u of updates) {
+          const def = SECRET_QUEST_BY_ID[u.id];
+          if (!def) continue;
+          const oldVal = nextProgress[u.id] || 0;
+          const rawNext = u.mode === 'add' ? oldVal + u.value : Math.max(oldVal, u.value);
+          const nextVal = Math.min(def.target, Math.max(0, Math.floor(rawNext)));
+          if (nextVal !== oldVal) {
+            nextProgress[u.id] = nextVal;
+            changed = true;
+            if (oldVal < def.target && nextVal >= def.target) {
+              completedQuestTitle = def.exactTitle;
+            }
+          }
+        }
+        if (!changed) return prev;
+        const nextState: SecretQuestProgressState = {
+          progress: nextProgress,
+          claimedIds: prev.claimedIds,
+        };
+        secretQuestsRef.current = nextState;
+        if (completedQuestTitle) {
+          soundEngine.playAchievementUnlock();
+          showBanner(
+            `GİZLİ ŞİFRE ÇÖZÜLDÜ: ${completedQuestTitle}! Gizli Mahzen'den ödülünü al!`,
+            4000
+          );
+        }
+        return nextState;
+      });
+    },
+    [showBanner]
+  );
+
+  const handleClaimSecretQuest = useCallback(
+    (questId: string) => {
+      const def = SECRET_QUEST_BY_ID[questId];
+      if (!def) return;
+      const curState = secretQuestsRef.current;
+      const curVal = curState.progress[questId] || 0;
+      if (curVal < def.target || curState.claimedIds.includes(questId)) return;
+
+      const nextSecret: SecretQuestProgressState = {
+        progress: curState.progress,
+        claimedIds: Array.from(new Set([...curState.claimedIds, questId])).sort(),
+      };
+      secretQuestsRef.current = nextSecret;
+      setSecretQuests(nextSecret);
+
+      const nextUnlocked = Array.from(
+        new Set([...unlockedIdsRef.current, ...def.rewardCosmeticIds])
+      ).sort();
+      unlockedIdsRef.current = nextUnlocked;
+      setUnlockedIds(nextUnlocked);
+
+      setPeanutBank((prev) => {
+        const next = prev + def.rewardPeanuts;
+        peanutBankRef.current = next;
+        return next;
+      });
+      grantBattlePassXp(def.rewardPassXp);
+
+      const costumeReward = def.rewardCosmeticIds
+        .map((cid) => COSMETIC_BY_ID[cid])
+        .find((c) => c && c.category === 'suit');
+      if (costumeReward) {
+        setRareExplosionIsTest(false);
+        setRareExplosionItem(costumeReward);
+      } else {
+        soundEngine.playAchievementUnlock();
+      }
+      const rewardLabel = def.rewardCosmeticIds
+        .map((cid) => COSMETIC_BY_ID[cid]?.name)
+        .filter(Boolean)
+        .join(' & ');
+      showBanner(
+        `Gizli Ödül Açıldı: ${rewardLabel}! (+${def.rewardPeanuts}F & +${def.rewardPassXp} Pass XP)`,
+        3800
+      );
+    },
+    [grantBattlePassXp, showBanner]
+  );
+
+  const handleClaimDailyLogin = useCallback(() => {
+    const todayKey = getTodayDateKey();
+    const { nextState, reward } = claimDailyLoginReward(dailyLoginRef.current, todayKey);
+    if (!reward) return;
+
+    dailyLoginRef.current = nextState;
+    setDailyLogin(nextState);
+
+    setPeanutBank((prev) => {
+      const next = prev + reward.peanuts;
+      peanutBankRef.current = next;
+      return next;
+    });
+    grantBattlePassXp(reward.passXp);
+    if (reward.crateTier) {
+      const tier = reward.crateTier;
+      const qty = reward.crateQty || 1;
+      setCrateInventory((prev) => {
+        const next = {
+          ...prev,
+          [tier]: Math.min(9999, (prev[tier] || 0) + qty),
+        };
+        crateInventoryRef.current = next;
+        return next;
+      });
+    }
+    soundEngine.playAchievementUnlock();
+    showBanner(
+      `${reward.day}. Gün Ödülü Alındı! +${reward.peanuts} Fıstık & +${reward.passXp} Pass XP${
+        reward.crateTier ? ` + ${CRATE_TIER_CONFIGS[reward.crateTier].name}` : ''
+      }!`,
+      4000
+    );
+  }, [grantBattlePassXp, showBanner]);
 
   const handleBuyPremiumPass = useCallback(async () => {
     const cost = serverSeasonRef.current.premiumCost || BATTLE_PASS_PREMIUM_COST;
@@ -2908,7 +3416,12 @@ export default function FlappyElephantGame() {
         tuxedoItem && !unlockedSet.has(tuxedoItem.id) && Math.random() < 1 / 100000
       );
       const lockedNormalItems = COSMETIC_CATALOG.filter(
-        (item) => !item.dropOnly && !unlockedSet.has(item.id)
+        (item) =>
+          !item.dropOnly &&
+          !item.secretQuestOnly &&
+          !item.leveledOnly &&
+          item.category !== 'suit' &&
+          !unlockedSet.has(item.id)
       );
 
       spawnCrateParticles(cx, cy);
@@ -2992,6 +3505,7 @@ export default function FlappyElephantGame() {
     lastFlapShotMsRef.current = 0;
     particlesRef.current = [];
     floatingTextsRef.current = [];
+    entryFxRef.current = null;
     spawnTimerRef.current = 1.1;
     pipeSpawnCountRef.current = 0;
     runPipesPassedRef.current = 0;
@@ -3140,6 +3654,14 @@ export default function FlappyElephantGame() {
 
     checkAndUnlockLeveledAchievements();
     checkAndUnlockSecretAchievements();
+    const secretLevelUpdates: Array<{ id: string; mode: 'set' | 'add'; value: number }> = [
+      { id: 'sq_level_15_voyager', mode: 'set', value: nextUnlocked },
+      { id: 'sq_level_25_conqueror', mode: 'set', value: nextUnlocked },
+    ];
+    if (activeLevel >= 8 && !runBossShieldBrokenRef.current) {
+      secretLevelUpdates.push({ id: 'sq_flawless_level_8', mode: 'set', value: 1 });
+    }
+    advanceSecretQuests(secretLevelUpdates);
     grantPlayerXp(30);
     grantBattlePassXp(50);
 
@@ -3168,6 +3690,7 @@ export default function FlappyElephantGame() {
   }, [
     advanceBattlePassQuests,
     advanceDailyQuests,
+    advanceSecretQuests,
     checkAndUnlockLeveledAchievements,
     checkAndUnlockSecretAchievements,
     grantBattlePassXp,
@@ -3255,6 +3778,28 @@ export default function FlappyElephantGame() {
     }
 
     checkAndUnlockSecretAchievements({ isRunEnd: true, runElapsedSec });
+    const secretRunUpdates: Array<{ id: string; mode: 'set' | 'add'; value: number }> = [];
+    if (diff === 'turbo') {
+      secretRunUpdates.push(
+        { id: 'sq_turbo_runner', mode: 'set', value: currentScore },
+        { id: 'sq_turbo_pro_36', mode: 'set', value: currentScore }
+      );
+    }
+    if (diff === 'classic') {
+      secretRunUpdates.push({ id: 'sq_classic_legend_45', mode: 'set', value: currentScore });
+    }
+    if (activeBodyTypeRef.current === 'slim' && (diff === 'classic' || diff === 'turbo')) {
+      secretRunUpdates.push({ id: 'sq_slim_ace', mode: 'set', value: currentScore });
+    }
+    if (activeBodyTypeRef.current === 'chubby' && (diff === 'classic' || diff === 'turbo')) {
+      secretRunUpdates.push({ id: 'sq_chubby_tank', mode: 'set', value: currentScore });
+    }
+    if (runElapsedSec >= 3.0) {
+      secretRunUpdates.push({ id: 'sq_veteran_35_runs', mode: 'add', value: 1 });
+    }
+    if (secretRunUpdates.length > 0) {
+      advanceSecretQuests(secretRunUpdates);
+    }
     if (runElapsedSec >= 1.2) {
       advanceDailyQuests('run_end');
       grantPlayerXp(15);
@@ -3268,6 +3813,7 @@ export default function FlappyElephantGame() {
   }, [
     advanceBattlePassQuests,
     advanceDailyQuests,
+    advanceSecretQuests,
     checkAndUnlockLeveledAchievements,
     checkAndUnlockSecretAchievements,
     grantBattlePassXp,
@@ -3334,6 +3880,8 @@ export default function FlappyElephantGame() {
       isAchievementsOpen ||
       isIslandsMapOpen ||
       isCreatorPanelOpen ||
+      isSecretVaultOpen ||
+      isDailyLoginOpen ||
       isAuthModalOpen ||
       Boolean(rareExplosionItem)
     ) {
@@ -3351,11 +3899,13 @@ export default function FlappyElephantGame() {
     isAuthModalOpen,
     isBattlePassOpen,
     isCreatorPanelOpen,
+    isDailyLoginOpen,
     isDailyQuestsOpen,
     isGuestNameModalOpen,
     isIslandsMapOpen,
     isLeaderboardOpen,
     isSavedCharsOpen,
+    isSecretVaultOpen,
     isSellOpen,
     isSettingsOpen,
     isShopOpen,
@@ -3439,20 +3989,31 @@ export default function FlappyElephantGame() {
     const totalSlots = crateCount * cfg.dropsPerOpen;
     const unlockedSet = new Set(unlockedIdsRef.current);
     const tuxedoItem = COSMETIC_BY_ID['suit_tuxedo'];
-    // Keep normal secret suits and Seviyeli-only costumes strictly separated across crate pools
+    // Keep normal secret suits and Seviyeli-only costumes strictly separated; never leak secretQuestOnly items
     const normalSecretSuits = COSMETIC_CATALOG.filter(
-      (c) => c.category === 'suit' && !c.leveledOnly
+      (c) => c.category === 'suit' && !c.leveledOnly && !c.secretQuestOnly
     );
-    const leveledOnlySuits = COSMETIC_CATALOG.filter((c) => c.leveledOnly);
-    const specialCollection = COSMETIC_CATALOG.filter((c) => c.isSpecial);
+    const leveledOnlySuits = COSMETIC_CATALOG.filter((c) => c.leveledOnly && !c.secretQuestOnly);
+    const specialCollection = COSMETIC_CATALOG.filter((c) => c.isSpecial && !c.secretQuestOnly);
     const petsPool = COSMETIC_CATALOG.filter(
-      (c) => c.category === 'pet' && c.cost > 0 && !c.dropOnly
+      (c) => c.category === 'pet' && c.cost > 0 && !c.dropOnly && !c.secretQuestOnly
     );
     const shopSuitsPool = COSMETIC_CATALOG.filter(
-      (c) => c.category === 'suit' && c.cost > 0 && !c.dropOnly && !c.leveledOnly
+      (c) =>
+        c.category === 'suit' &&
+        c.cost > 0 &&
+        !c.dropOnly &&
+        !c.leveledOnly &&
+        !c.secretQuestOnly
     );
     const cartoonCatalogPool = COSMETIC_CATALOG.filter(
-      (c) => !c.dropOnly && !c.leveledOnly && c.cost > 0 && (c.isNew || c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic')
+      (c) =>
+        !c.dropOnly &&
+        !c.secretQuestOnly &&
+        !c.leveledOnly &&
+        c.category !== 'suit' &&
+        c.cost > 0 &&
+        (c.isNew || c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic')
     );
     const pickedItems: CosmeticItem[] = [];
     const newlyUnlockedIds: string[] = [];
@@ -3466,7 +4027,7 @@ export default function FlappyElephantGame() {
     for (let slot = 0; slot < totalSlots; slot++) {
       if (tier === 'special') {
         const lockedSpecial = specialCollection.filter((s) => !unlockedSet.has(s.id));
-        if (lockedSpecial.length > 0 && Math.random() < 0.6) {
+        if (lockedSpecial.length > 0 && Math.random() < 0.35) {
           const wonSpecial = lockedSpecial[Math.floor(Math.random() * lockedSpecial.length)];
           unlockedSet.add(wonSpecial.id);
           newlyUnlockedIds.push(wonSpecial.id);
@@ -3488,9 +4049,9 @@ export default function FlappyElephantGame() {
         }
       } else if (tier === 'toon_costume') {
         const lockedSuits = shopSuitsPool.filter((s) => !unlockedSet.has(s.id));
-        if (lockedSuits.length > 0 && Math.random() < 0.82) {
+        if (lockedSuits.length > 0 && Math.random() < 0.22) {
           const mythSuits = lockedSuits.filter((s) => s.rarity === 'mythic' || s.rarity === 'legendary');
-          const pickFrom = mythSuits.length > 0 && Math.random() < 0.45 ? mythSuits : lockedSuits;
+          const pickFrom = mythSuits.length > 0 && Math.random() < 0.35 ? mythSuits : lockedSuits;
           const wonSuit = pickFrom[Math.floor(Math.random() * pickFrom.length)];
           unlockedSet.add(wonSuit.id);
           newlyUnlockedIds.push(wonSuit.id);
@@ -3498,11 +4059,11 @@ export default function FlappyElephantGame() {
           hitToonSuitCount++;
           continue;
         }
-        // Bonus chance at a secret outfit if all shop suits are already unlocked
+        // Rare bonus chance at a secret crate outfit
         const lockedSecrets = normalSecretSuits.filter(
           (s) => !unlockedSet.has(s.id) && (s.dropRateChance ?? 0) > 0
         );
-        if (lockedSecrets.length > 0 && Math.random() < 0.08) {
+        if (lockedSecrets.length > 0 && Math.random() < 0.02) {
           const wonSecret = lockedSecrets[Math.floor(Math.random() * lockedSecrets.length)];
           unlockedSet.add(wonSecret.id);
           newlyUnlockedIds.push(wonSecret.id);
@@ -3529,7 +4090,7 @@ export default function FlappyElephantGame() {
         }
       } else if (tier === 'leveled_outfit') {
         const lockedLeveled = leveledOnlySuits.filter((s) => !unlockedSet.has(s.id));
-        if (lockedLeveled.length > 0 && Math.random() < 0.45) {
+        if (lockedLeveled.length > 0 && Math.random() < 0.22) {
           const totalWeight = lockedLeveled.reduce((sum, s) => sum + (s.dropRateChance ?? 0.2), 0);
           let cursor = Math.random() * totalWeight;
           let wonLeveled = lockedLeveled[0];
@@ -3584,7 +4145,12 @@ export default function FlappyElephantGame() {
       }
 
       const availableNormal = COSMETIC_CATALOG.filter(
-        (c) => !c.dropOnly && !c.leveledOnly && !unlockedSet.has(c.id)
+        (c) =>
+          !c.dropOnly &&
+          !c.secretQuestOnly &&
+          !c.leveledOnly &&
+          c.category !== 'suit' &&
+          !unlockedSet.has(c.id)
       );
 
       if (availableNormal.length > 0) {
@@ -3635,33 +4201,46 @@ export default function FlappyElephantGame() {
         pickedItems.push(chosen);
       } else {
         const mythicShowcase = COSMETIC_CATALOG.filter(
-          (c) => c.cost > 0 && !c.dropOnly && !c.leveledOnly && c.rarity === 'mythic'
+          (c) =>
+            c.cost > 0 &&
+            !c.dropOnly &&
+            !c.secretQuestOnly &&
+            !c.leveledOnly &&
+            c.category !== 'suit' &&
+            c.rarity === 'mythic'
         );
         const highTierShowcase = COSMETIC_CATALOG.filter(
           (c) =>
             c.cost > 0 &&
             !c.dropOnly &&
+            !c.secretQuestOnly &&
             !c.leveledOnly &&
+            c.category !== 'suit' &&
             (c.rarity === 'legendary' || c.rarity === 'epic')
         );
         const fallbackPool =
           tier === 'toon_pet' && petsPool.length > 0
             ? petsPool
-            : tier === 'toon_costume' && shopSuitsPool.length > 0
-              ? shopSuitsPool
-              : (tier === 'mythic' || tier === 'special') && mythicShowcase.length > 0
-                ? mythicShowcase
-                : (tier === 'epic' ||
-                      tier === 'mythic' ||
-                      tier === 'special' ||
-                      tier === 'toon_chaos' ||
-                      tier === 'toon_pet' ||
-                      tier === 'toon_costume' ||
-                      tier === 'outfit' ||
-                      tier === 'leveled_outfit') &&
-                    highTierShowcase.length > 0
-                  ? highTierShowcase
-                  : COSMETIC_CATALOG.filter((c) => c.cost > 0 && !c.dropOnly && !c.leveledOnly);
+            : (tier === 'mythic' || tier === 'special') && mythicShowcase.length > 0
+              ? mythicShowcase
+              : (tier === 'epic' ||
+                    tier === 'mythic' ||
+                    tier === 'special' ||
+                    tier === 'toon_chaos' ||
+                    tier === 'toon_pet' ||
+                    tier === 'toon_costume' ||
+                    tier === 'outfit' ||
+                    tier === 'leveled_outfit') &&
+                  highTierShowcase.length > 0
+                ? highTierShowcase
+                : COSMETIC_CATALOG.filter(
+                    (c) =>
+                      c.cost > 0 &&
+                      !c.dropOnly &&
+                      !c.secretQuestOnly &&
+                      !c.leveledOnly &&
+                      c.category !== 'suit'
+                  );
         const showcase = fallbackPool[Math.floor(Math.random() * fallbackPool.length)];
         pickedItems.push(showcase);
         duplicateCount++;
@@ -3686,7 +4265,7 @@ export default function FlappyElephantGame() {
       } else if (remainingSpecial === 0) {
         note = 'Tüm Özel İmparator Koleksiyonu açık! Mitik/Efsanevi ödül verildi.';
       } else {
-        note = 'Bu açılışta Özel Koleksiyon denk gelmedi (%60 şans) · Yüksek nadirlik ödülü verildi.';
+        note = 'Bu açılışta Özel Koleksiyon denk gelmedi (%35 şans) · Yüksek nadirlik ödülü verildi.';
       }
     } else if (tier === 'toon_pet') {
       const remainingPets = petsPool.filter((p) => !unlockedSet.has(p.id)).length;
@@ -3698,10 +4277,13 @@ export default function FlappyElephantGame() {
         note = 'Bu tur yüksek nadirlikli kozmetik düştü · Pet şansı sıradaki kutuda!';
       }
     } else if (tier === 'toon_costume') {
+      const remainingSuits = shopSuitsPool.filter((s) => !unlockedSet.has(s.id)).length;
       if (hitToonSuitCount > 0) {
         note = `SÜPER KOSTÜM! ${hitToonSuitCount} yeni çizgi film kostümü kazandın!`;
+      } else if (remainingSuits === 0) {
+        note = 'Tüm çizgi kostümler zaten açık! Yüksek nadirlik kozmetik verildi.';
       } else {
-        note = 'Tüm çizgi kostümler açık veya yüksek nadirlik ödülü düştü!';
+        note = 'Bu tur kostüm çıkmadı (%22 nadir şans) · Yüksek nadirlik kozmetik verildi.';
       }
     } else if (tier === 'toon_chaos') {
       note = 'ÇILGIN ÇİZGİ KASA! Çizgi film koleksiyonundan havalı ödül açıldı!';
@@ -3712,7 +4294,7 @@ export default function FlappyElephantGame() {
       } else if (remainingLocked === 0) {
         note = 'Tüm Seviyeli özel kostümler açık! Ekstra kozmetik/iade verildi.';
       } else {
-        note = 'Bu açılışta Seviyeli özel kostüm çıkmadı (%45 şans) · Destansı/Efsanevi ödül verildi.';
+        note = 'Bu açılışta Seviyeli özel kostüm çıkmadı (%22 şans) · Destansı/Efsanevi ödül verildi.';
       }
     } else if (tier === 'outfit') {
       note =
@@ -4188,6 +4770,16 @@ export default function FlappyElephantGame() {
     unlockedProfileIdsRef.current = clean.unlockedProfileIds;
     battlePassRef.current = createInitialBattlePassState(serverSeasonRef.current.seasonNumber);
     friendsRef.current = clean.friends;
+    secretQuestsRef.current = createEmptySecretQuestState();
+    dailyLoginRef.current = createDefaultDailyLoginState();
+    const emptyDaily = createEmptyDailyQuestsState(getTodayDateKey());
+    dailyQuestsStateRef.current = emptyDaily;
+    highScoresRef.current = { easy: 0, classic: 0, turbo: 0 };
+    savedCharactersRef.current = [];
+    pendingCloudSnapshotRef.current = null;
+    setCloudSyncStatus('idle');
+    setLastCloudSyncedAtMs(0);
+    setCloudSyncErrorMsg(null);
     setGameMode(clean.gameMode);
     setDifficulty(clean.difficulty);
     setBodyType(clean.bodyType);
@@ -4216,9 +4808,11 @@ export default function FlappyElephantGame() {
     setUnlockedProfileIds(clean.unlockedProfileIds);
     setBattlePass(battlePassRef.current);
     setFriends(clean.friends);
+    setSecretQuests(secretQuestsRef.current);
+    setDailyLogin(dailyLoginRef.current);
     setSavedCharacters([]);
     setHighScores({ easy: 0, classic: 0, turbo: 0 });
-    setDailyQuestsState(createEmptyDailyQuestsState(getTodayDateKey()));
+    setDailyQuestsState(emptyDaily);
     signOutUser().catch(() => {});
   }, [flushPendingCloudSave]);
 
@@ -4706,6 +5300,10 @@ export default function FlappyElephantGame() {
             checkAndUnlockSecretAchievements();
             advanceDailyQuests('pipe');
             advanceBattlePassQuests('pipe');
+            advanceSecretQuests([
+              { id: 'sq_pipe_master_400', mode: 'add', value: 1 },
+              { id: 'sq_sky_legend_850_pipes', mode: 'add', value: 1 },
+            ]);
             soundEngine.playScore();
           }
 
@@ -4888,6 +5486,10 @@ export default function FlappyElephantGame() {
             advanceBattlePassQuests('boss_defeat');
             checkAndUnlockLeveledAchievements();
             checkAndUnlockSecretAchievements({ isBossDefeat: true });
+            advanceSecretQuests([
+              { id: 'sq_boss_slayer_5', mode: 'add', value: 1 },
+              { id: 'sq_boss_crusher_12', mode: 'add', value: 1 },
+            ]);
             floatingTextsRef.current.push({
               x: activeBoss.x - 20,
               y: activeBoss.y - 24,
@@ -5066,6 +5668,10 @@ export default function FlappyElephantGame() {
               grantBattlePassXp(6);
               advanceDailyQuests('peanut');
               advanceBattlePassQuests('peanut');
+              advanceSecretQuests([
+                { id: 'sq_peanut_baron_350', mode: 'add', value: 1 },
+                { id: 'sq_single_run_peanuts_14', mode: 'set', value: runPeanutPickupsRef.current },
+              ]);
               spawnPeanutParticles(peanut.x, peanut.y);
               floatingTextsRef.current.push({
                 x: peanut.x,
@@ -5106,6 +5712,7 @@ export default function FlappyElephantGame() {
               }
               advanceDailyQuests('crate');
               advanceBattlePassQuests('crate');
+              advanceSecretQuests([{ id: 'sq_crate_hunter_12', mode: 'add', value: 1 }]);
             }
           }
         }
@@ -5125,6 +5732,13 @@ export default function FlappyElephantGame() {
       }
 
       if (state !== 'PAUSED') {
+        if (entryFxRef.current) {
+          entryFxRef.current.elapsed += dt;
+          if (entryFxRef.current.elapsed >= entryFxRef.current.duration) {
+            entryFxRef.current = null;
+          }
+        }
+
         for (const p of particlesRef.current) {
           p.x += p.vx * dt;
           p.y += p.vy * dt;
@@ -5246,6 +5860,7 @@ export default function FlappyElephantGame() {
         time: timeRef.current,
         flashAlpha: flashAlphaRef.current,
         mobilePerf,
+        entryEffect: entryFxRef.current,
       });
 
       // Crisp upper arena horizon guide when portrait sky extends above y=0
@@ -5270,6 +5885,7 @@ export default function FlappyElephantGame() {
     return () => cancelAnimationFrame(animId);
   }, [
     advanceDailyQuests,
+    advanceSecretQuests,
     checkAndUnlockLeveledAchievements,
     showBanner,
     spawnCrashParticles,
@@ -5372,6 +5988,14 @@ export default function FlappyElephantGame() {
     0,
     Math.ceil((serverSeason.endsAtMs - (Date.now() + serverOffsetMs)) / (24 * 60 * 60 * 1000))
   );
+  const todayDateKeyForMenu = getTodayDateKey();
+  const dailyLoginClaimable = canClaimDailyLoginToday(dailyLogin, todayDateKeyForMenu);
+  const dailyLoginNextDay = getNextDailyLoginDayNumber(dailyLogin, todayDateKeyForMenu);
+  const secretQuestClaimableCount = getSecretQuestClaimableCount(secretQuests);
+  const ownedSecretCosmeticCount = useMemo(() => {
+    const unlockedSet = new Set(unlockedIds);
+    return SECRET_VAULT_COSMETICS.filter((c) => unlockedSet.has(c.id)).length;
+  }, [unlockedIds]);
 
   const anyModalOpen =
     isShopOpen ||
@@ -5386,6 +6010,8 @@ export default function FlappyElephantGame() {
     isAchievementsOpen ||
     isIslandsMapOpen ||
     isCreatorPanelOpen ||
+    isSecretVaultOpen ||
+    isDailyLoginOpen ||
     isAuthModalOpen;
   const isCustomizing = gameState === 'TITLE_MENU' && !isFullscreen && (isShopOpen || isSellOpen);
   const showTopHeader = !isFullscreen && gameState === 'TITLE_MENU' && !isCustomizing;
@@ -6373,6 +6999,52 @@ export default function FlappyElephantGame() {
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>{gameMode === 'leveled' ? `Seviye ${selectedLevel}'e Başla` : 'Uçuşa Başla'}</span>
                 </button>
+
+                {/* Clean 2-button Daily Login & Secret Vault bar */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsDailyLoginOpen(true)}
+                    className={`min-h-[42px] px-2.5 py-1.5 rounded-2xl border flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer touch-manipulation ${
+                      dailyLoginClaimable
+                        ? 'bg-emerald-500/15 border-emerald-400/55 hover:bg-emerald-500/25'
+                        : 'bg-white/[0.035] border-white/[0.08] hover:border-amber-400/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Gift className={`w-3.5 h-3.5 shrink-0 ${dailyLoginClaimable ? 'text-emerald-300' : 'text-amber-300'}`} />
+                      <span className="text-[11px] font-bold text-slate-200 truncate">
+                        Günlük ({dailyLoginNextDay}/7)
+                      </span>
+                    </div>
+                    {dailyLoginClaimable && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black animate-pulse shrink-0">
+                        Al!
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSecretVaultOpen(true)}
+                    className={`min-h-[42px] px-2.5 py-1.5 rounded-2xl border flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer touch-manipulation ${
+                      secretQuestClaimableCount > 0
+                        ? 'bg-violet-500/25 border-violet-400/70 hover:bg-violet-500/35'
+                        : 'bg-white/[0.035] border-white/[0.08] hover:border-violet-400/45'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                      <span className="text-[11px] font-bold text-slate-200 truncate">
+                        Gizli ({ownedSecretCosmeticCount}/24)
+                      </span>
+                    </div>
+                    {secretQuestClaimableCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-violet-400 text-slate-950 text-[9px] font-black animate-pulse shrink-0">
+                        {secretQuestClaimableCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
               </div>
 
               {/* Single Uncrowded Quick Tools Dock (Portrait only; Landscape has it under stage) */}
@@ -6756,6 +7428,73 @@ export default function FlappyElephantGame() {
                 </div>
               </button>
 
+              {/* Daily Login Rewards + Secret Vault Row right below Battle Pass */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsDailyLoginOpen(true)}
+                  className={`px-2.5 py-2 rounded-2xl border text-left transition-colors cursor-pointer touch-manipulation flex items-center justify-between gap-1.5 ${
+                    dailyLoginClaimable
+                      ? 'bg-gradient-to-r from-emerald-500/20 to-amber-500/15 border-emerald-400/60 hover:border-emerald-300'
+                      : 'bg-white/[0.035] border-white/10 hover:border-amber-400/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                        dailyLoginClaimable
+                          ? 'bg-emerald-400/20 border-emerald-400/60 text-emerald-300'
+                          : 'bg-amber-400/15 border-amber-400/40 text-amber-300'
+                      }`}
+                    >
+                      <Gift className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-white truncate">
+                        Günlük Giriş
+                      </div>
+                      <div className="text-[10px] font-semibold text-amber-200/85 truncate">
+                        Gün {dailyLoginNextDay}/7 · {dailyLogin.streak} Seri
+                      </div>
+                    </div>
+                  </div>
+                  {dailyLoginClaimable && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black animate-pulse shrink-0">
+                      Al!
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsSecretVaultOpen(true)}
+                  className={`px-2.5 py-2 rounded-2xl border text-left transition-colors cursor-pointer touch-manipulation flex items-center justify-between gap-1.5 ${
+                    secretQuestClaimableCount > 0
+                      ? 'bg-gradient-to-r from-violet-500/25 to-fuchsia-500/15 border-violet-400/70 hover:border-violet-300'
+                      : 'bg-violet-950/35 border-violet-500/35 hover:border-violet-400/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/50 flex items-center justify-center shrink-0 text-violet-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-white truncate">
+                        Gizli Mahzen
+                      </div>
+                      <div className="text-[10px] font-semibold text-violet-200/85 truncate font-mono-num">
+                        {ownedSecretCosmeticCount}/24 Gizli
+                      </div>
+                    </div>
+                  </div>
+                  {secretQuestClaimableCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-violet-400 text-slate-950 text-[9px] font-black animate-pulse shrink-0">
+                      {secretQuestClaimableCount}!
+                    </span>
+                  )}
+                </button>
+              </div>
+
               {/* Owned Inventory Summary Strip */}
               <button
                 type="button"
@@ -6850,6 +7589,8 @@ export default function FlappyElephantGame() {
                 setIsAchievementsOpen(false);
                 setIsIslandsMapOpen(false);
                 setIsSavedCharsOpen(false);
+                setIsSecretVaultOpen(false);
+                setIsDailyLoginOpen(false);
               }}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
                 !anyModalOpen
@@ -7012,6 +7753,10 @@ export default function FlappyElephantGame() {
           setAuthModalMode(user?.isGuest ? 'register' : 'login');
           setIsAuthModalOpen(true);
         }}
+        cloudSyncStatus={cloudSyncStatus}
+        lastCloudSyncedAtMs={lastCloudSyncedAtMs}
+        cloudSyncErrorMsg={cloudSyncErrorMsg}
+        onSyncCloudNow={handleManualCloudSync}
         canInstallPwa={canInstallPwa}
         onInstallPwa={handleInstallPwa}
       />
@@ -7043,19 +7788,21 @@ export default function FlappyElephantGame() {
             highScoresRef.current.classic,
             highScoresRef.current.turbo
           );
-          submitLeaderboardScore({
-            user: guestUser,
-            score: bestLocal,
-            difficulty: difficultyRef.current,
-            bodyType: bodyTypeRef.current,
-            equipped: equippedRef.current,
-            nameColorId: equippedNameColorRef.current,
-            customDisplayName: guestUser.displayName,
-            profileCustomization: profileCustomizationRef.current,
-            playerLevel: getPlayerLevelProgress(playerXpRef.current).level,
-            playerXp: playerXpRef.current,
-            forceWrite: true,
-          }).catch(() => {});
+          if (bestLocal > 0) {
+            submitLeaderboardScore({
+              user: guestUser,
+              score: bestLocal,
+              difficulty: difficultyRef.current,
+              bodyType: bodyTypeRef.current,
+              equipped: equippedRef.current,
+              nameColorId: equippedNameColorRef.current,
+              customDisplayName: guestUser.displayName,
+              profileCustomization: profileCustomizationRef.current,
+              playerLevel: getPlayerLevelProgress(playerXpRef.current).level,
+              playerXp: playerXpRef.current,
+              forceWrite: true,
+            }).catch(() => {});
+          }
           showBanner(`Hoş geldin ${guestUser.displayName}!`, 2400);
         }}
         onSwitchToAuth={() => {
@@ -7188,6 +7935,7 @@ export default function FlappyElephantGame() {
           speedMultiplier={speedMultiplier}
           onChangeSpeedMultiplier={(val) => setSpeedMultiplier(val)}
           onGrantAllItems={grantCreatorEverything}
+          onUnlockEverythingAllInOne={unlockEverythingAllInOne}
           onGrantSecretTuxedo={grantSecretTuxedo}
           onGrantSpecialCollection={grantSpecialCollection}
           onGrantBlackCollection={grantBlackCollection}
@@ -7211,7 +7959,23 @@ export default function FlappyElephantGame() {
               setRareExplosionItem(picked);
             }
           }}
-          onAddPeanuts={(amount) => setPeanutBank((prev) => prev + amount)}
+          peanutBank={peanutBank}
+          onAddPeanuts={(amount) => {
+            setPeanutBank((prev) => {
+              const next = Math.max(0, Math.min(9999999, Math.floor(prev + amount)));
+              peanutBankRef.current = next;
+              return next;
+            });
+            profileUpdatedAtMsRef.current = Date.now();
+            soundEngine.playPeanut();
+          }}
+          onSetPeanutBank={(amount) => {
+            const clamped = Math.max(0, Math.min(9999999, Math.floor(Number(amount) || 0)));
+            peanutBankRef.current = clamped;
+            profileUpdatedAtMsRef.current = Date.now();
+            setPeanutBank(clamped);
+            soundEngine.playPeanut();
+          }}
           onSetCreatorLeaderboardScore={async (newScore) => {
             const cleanScore = Math.max(0, Math.min(999999, Math.floor(newScore)));
             const updatedScores = {
@@ -7266,6 +8030,14 @@ export default function FlappyElephantGame() {
           leveledEntries={leveledEntries}
           onDeleteLeaderboardEntry={deleteLeaderboardEntry}
           onDeleteLeveledLeaderboardEntry={deleteLeveledLeaderboardEntry}
+          onCleanupDuplicateLeaderboards={async () => {
+            if (!user) return { removedCount: 0, leveledRemovedCount: 0 };
+            const res = await cleanupDuplicateLeaderboardEntries(user);
+            return {
+              removedCount: res.removedCount,
+              leveledRemovedCount: res.leveledRemovedCount,
+            };
+          }}
           bannedIps={bannedIps}
           bannedUids={bannedUids}
           onBanPlayer={(entry, reason) =>
@@ -7354,6 +8126,123 @@ export default function FlappyElephantGame() {
               handleAddFriend(`test_friend_${Date.now()}`, 'Test Rakip Fil');
             }
           }}
+          secretQuestsState={secretQuests}
+          unlockedIds={unlockedIds}
+          onCompleteSecretQuest={(questId) => {
+            const def = SECRET_QUEST_BY_ID[questId];
+            if (!def) return;
+            const curVal = secretQuestsRef.current.progress[questId] || 0;
+            if (curVal < def.target) {
+              advanceSecretQuests([{ id: questId, mode: 'set', value: def.target }]);
+            } else {
+              handleClaimSecretQuest(questId);
+            }
+          }}
+          onResetSecretQuest={(questId) => {
+            const def = SECRET_QUEST_BY_ID[questId];
+            setSecretQuests((prev) => {
+              const nextProg = { ...prev.progress };
+              delete nextProg[questId];
+              const nextClaimed = prev.claimedIds.filter((id) => id !== questId);
+              const next = { progress: nextProg, claimedIds: nextClaimed };
+              secretQuestsRef.current = next;
+              return next;
+            });
+            if (def) {
+              const lockSet = new Set(def.rewardCosmeticIds);
+              setUnlockedIds((prev) => {
+                const next = prev.filter((id) => !lockSet.has(id));
+                unlockedIdsRef.current = next;
+                return next;
+              });
+            }
+          }}
+          onUnlockAllSecretQuestsAndItems={() => {
+            const nextProg: Record<string, number> = {};
+            const allQIds: string[] = [];
+            for (const q of SECRET_QUESTS) {
+              nextProg[q.id] = q.target;
+              allQIds.push(q.id);
+            }
+            const nextSecret = { progress: nextProg, claimedIds: allQIds };
+            secretQuestsRef.current = nextSecret;
+            setSecretQuests(nextSecret);
+            const allSecretIds = SECRET_VAULT_COSMETICS.map((c) => c.id);
+            setUnlockedIds((prev) => {
+              const next = Array.from(new Set([...prev, ...allSecretIds])).sort();
+              unlockedIdsRef.current = next;
+              return next;
+            });
+            soundEngine.playAchievementUnlock();
+          }}
+          onLockAllSecretQuestsAndItems={() => {
+            const emptySecret = createEmptySecretQuestState();
+            secretQuestsRef.current = emptySecret;
+            setSecretQuests(emptySecret);
+            const secretIdSet = new Set(SECRET_VAULT_COSMETICS.map((c) => c.id));
+            setUnlockedIds((prev) => {
+              const next = prev.filter((id) => !secretIdSet.has(id));
+              unlockedIdsRef.current = next;
+              return next;
+            });
+            setActiveEquipped((prev) => ({
+              ...prev,
+              hat: secretIdSet.has(prev.hat) ? 'hat_none' : prev.hat,
+              glasses: secretIdSet.has(prev.glasses) ? 'glasses_none' : prev.glasses,
+              skin: secretIdSet.has(prev.skin) ? 'skin_classic' : prev.skin,
+              suit: secretIdSet.has(prev.suit) ? 'suit_none' : prev.suit,
+            }));
+          }}
+          onToggleSecretCosmetic={(cosmeticId) => {
+            const item = COSMETIC_BY_ID[cosmeticId];
+            if (!item) return;
+            const currentlyUnlocked = unlockedIdsRef.current.includes(cosmeticId);
+            if (currentlyUnlocked) {
+              setUnlockedIds((prev) => {
+                const next = prev.filter((id) => id !== cosmeticId);
+                unlockedIdsRef.current = next;
+                return next;
+              });
+              setActiveEquipped((prev) =>
+                prev[item.category] === cosmeticId
+                  ? { ...prev, [item.category]: DEFAULT_COSMETIC_BY_CATEGORY[item.category] }
+                  : prev
+              );
+            } else {
+              setUnlockedIds((prev) => {
+                const next = Array.from(new Set([...prev, cosmeticId])).sort();
+                unlockedIdsRef.current = next;
+                return next;
+              });
+              setActiveEquipped((prev) => ({ ...prev, [item.category]: cosmeticId }));
+              soundEngine.playCrateUnlock();
+            }
+          }}
+          dailyLoginState={dailyLogin}
+          onResetDailyLoginToday={() => {
+            const fresh = createDefaultDailyLoginState();
+            dailyLoginRef.current = fresh;
+            setDailyLogin(fresh);
+          }}
+          onAdvanceDailyLoginDay={() => {
+            const d = new Date();
+            d.setDate(d.getDate() - 1);
+            const yKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+              d.getDate()
+            ).padStart(2, '0')}`;
+            setDailyLogin((prev) => {
+              const next: DailyLoginState = {
+                lastClaimDateKey: yKey,
+                streak: Math.max(1, prev.streak),
+                totalDaysClaimed: Math.max(1, prev.totalDaysClaimed),
+                cycleDay: Math.max(1, Math.min(7, prev.cycleDay || 1)),
+              };
+              dailyLoginRef.current = next;
+              return next;
+            });
+          }}
+          onOpenDailyLoginModal={() => setIsDailyLoginOpen(true)}
+          onOpenSecretVaultModal={() => setIsSecretVaultOpen(true)}
         />
       )}
 
@@ -7364,10 +8253,36 @@ export default function FlappyElephantGame() {
         serverSeason={serverSeason}
         serverOffsetMs={serverOffsetMs}
         peanutBank={peanutBank}
+        dailyLogin={dailyLogin}
+        onOpenDailyLogin={() => {
+          setIsBattlePassOpen(false);
+          setIsDailyLoginOpen(true);
+        }}
         onBuyPremium={handleBuyPremiumPass}
         onClaimReward={handleClaimBattlePassReward}
         onClaimAllAvailable={handleClaimAllBattlePassRewards}
         onClaimQuest={handleClaimBattlePassQuest}
+      />
+
+      <SecretVaultModal
+        isOpen={isSecretVaultOpen}
+        onClose={() => setIsSecretVaultOpen(false)}
+        secretQuestsState={secretQuests}
+        unlockedIds={unlockedIds}
+        equipped={activeEquipped}
+        bodyType={activeBodyType}
+        gameMode={gameMode}
+        isCreator={creatorActive}
+        onClaimQuest={handleClaimSecretQuest}
+        onEquipCosmetic={(item) => handleEquipCosmetic(item)}
+      />
+
+      <DailyLoginModal
+        isOpen={isDailyLoginOpen}
+        onClose={() => setIsDailyLoginOpen(false)}
+        dailyLogin={dailyLogin}
+        todayKey={todayDateKeyForMenu}
+        onClaimToday={handleClaimDailyLogin}
       />
 
       <PlayerProfileModal

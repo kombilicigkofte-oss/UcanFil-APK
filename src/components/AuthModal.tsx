@@ -14,6 +14,8 @@ interface AuthModalProps {
   initialMode?: 'login' | 'register' | 'guest';
 }
 
+const LAST_AUTH_EMAIL_KEY = 'ucan_fil_last_email_v1';
+
 export default function AuthModal({
   isOpen,
   onClose,
@@ -21,7 +23,13 @@ export default function AuthModal({
   initialMode = 'login',
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'guest'>(initialMode);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem(LAST_AUTH_EMAIL_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -34,8 +42,16 @@ export default function AuthModal({
     if (isOpen) {
       setMode(initialMode);
       setErrorMsg(null);
+      try {
+        const savedEmail = localStorage.getItem(LAST_AUTH_EMAIL_KEY);
+        if (savedEmail && !email) {
+          setEmail(savedEmail);
+        }
+      } catch {
+        // Ignore storage errors
+      }
     }
-  }, [isOpen, initialMode]);
+  }, [isOpen, initialMode, email]);
 
   if (!isOpen) return null;
 
@@ -48,6 +64,11 @@ export default function AuthModal({
       let loggedUser: GameUser;
       if (mode === 'login') {
         loggedUser = await signInWithEmailPassword({ email, password });
+        try {
+          localStorage.setItem(LAST_AUTH_EMAIL_KEY, email.trim().toLowerCase());
+        } catch {
+          // Ignore storage errors
+        }
       } else if (mode === 'register') {
         if (password !== confirmPassword) {
           throw new Error('Şifreler birbiriyle eşleşmiyor.');
@@ -57,6 +78,11 @@ export default function AuthModal({
           password,
           displayName,
         });
+        try {
+          localStorage.setItem(LAST_AUTH_EMAIL_KEY, email.trim().toLowerCase());
+        } catch {
+          // Ignore storage errors
+        }
       } else {
         loggedUser = await signInAsGuest(guestName);
       }
@@ -85,9 +111,9 @@ export default function AuthModal({
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 bg-slate-800/40">
           <div className="min-w-0">
-            <h2 className="text-base font-extrabold text-white truncate">Savan Hesabı</h2>
+            <h2 className="text-base font-extrabold text-white truncate">Savan Bulut Hesabı</h2>
             <p className="text-[11px] text-slate-400 truncate">
-              E-posta ve şifrenle giriş yap; kayıtların güvende kalsın
+              PC ve telefonda aynı e-posta ile giriş yap; eşya ve fıstıkların otomatik eşitlensin
             </p>
           </div>
           <button
@@ -246,10 +272,11 @@ export default function AuthModal({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
                 />
               </div>
-              <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-200 leading-relaxed">
-                Şifresiz hemen oynarsın ve eşyaların bu tarayıcıda saklanır. İleride tüm cihazlardan
-                erişmek istersen <strong>Kayıt Ol</strong> diyerek mevcut eşyalarını e-posta hesabına
-                aktarabilirsin.
+              <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-400/35 text-xs text-amber-100 leading-relaxed">
+                <strong>Dikkat:</strong> Misafir modda ilerleme sadece bu cihazdaki tarayıcıda tutulur;
+                oyunu silince veya başka cihazdan (telefondan) açınca gelmez. Telefondan devam etmek
+                için <strong>Kayıt Ol / Giriş Yap</strong> ile bağlan; mevcut eşyaların hesabına
+                silinmeden aktarılır.
               </div>
             </div>
           )}

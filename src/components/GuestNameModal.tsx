@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Dices, LogIn, Sparkles, UserCheck, X } from 'lucide-react';
+import { AlertTriangle, Cloud, Dices, Sparkles, UserCheck, X } from 'lucide-react';
 import { signInAsGuest } from '../firebase';
 import { GameUser } from '../types/game';
 import { validateDisplayName } from '../utils/profanity';
@@ -164,20 +164,20 @@ export default function GuestNameModal({
             ))}
           </div>
 
+          <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-400/40 flex items-start gap-2 text-[11px] text-amber-100 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-amber-300">Dikkat:</strong> Misafir hesap sadece bu cihazda
+              kalır. Oyunu silince veya telefondan açınca eşyaların gelmez! Eşyalarının her
+              cihazda kalması için <strong>Bulut Hesabı (E-posta)</strong> aç.
+            </div>
+          </div>
+
           {errorMsg && (
             <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/50 text-xs font-semibold text-rose-200">
               {errorMsg}
             </div>
           )}
-
-          <button
-            type="submit"
-            disabled={loading || Boolean(liveValidation && !liveValidation.valid)}
-            className="w-full min-h-[46px] py-3 px-5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-sm transition-colors cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            <UserCheck className="w-4 h-4" />
-            <span>{loading ? 'Kaydediliyor...' : 'Bu İsimle Oyna'}</span>
-          </button>
 
           {onSwitchToAuth && (
             <button
@@ -186,12 +186,21 @@ export default function GuestNameModal({
                 onClose();
                 onSwitchToAuth();
               }}
-              className="w-full py-2 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-amber-300 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
             >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Mevcut Hesabım Var / Giriş Yap</span>
+              <Cloud className="w-4 h-4 shrink-0" />
+              <span>E-posta ile Giriş Yap / Kayıt Ol (Bulut Kayıt)</span>
             </button>
           )}
+
+          <button
+            type="submit"
+            disabled={loading || Boolean(liveValidation && !liveValidation.valid)}
+            className="w-full min-h-[44px] py-2.5 px-5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-200 font-bold text-xs sm:text-sm transition-colors cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <UserCheck className="w-4 h-4" />
+            <span>{loading ? 'Kaydediliyor...' : 'Yalnızca Bu Cihazda Misafir Oyna'}</span>
+          </button>
         </form>
       </div>
     </div>

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Ban, Crown, Globe, Package, ShieldAlert, ShieldOff, Shirt, Sparkles, Trash2, X, Zap } from 'lucide-react';
-import { BannedIpRecord, BannedUidRecord, LeaderboardEntry, LeveledLeaderboardEntry } from '../types/game';
+import { Ban, Calendar, Check, Crown, Globe, Lock, Package, ShieldAlert, ShieldOff, Shirt, Sparkles, Trash2, X, Zap } from 'lucide-react';
+import { COSMETIC_BY_ID, SECRET_VAULT_COSMETICS } from '../data/cosmetics';
+import { SECRET_QUESTS } from '../data/secretQuests';
+import { BannedIpRecord, BannedUidRecord, DailyLoginState, LeaderboardEntry, LeveledLeaderboardEntry, SecretQuestProgressState } from '../types/game';
 import { BIOME_THEMES } from '../utils/renderer';
 
 interface CreatorPanelModalProps {
@@ -11,6 +13,7 @@ interface CreatorPanelModalProps {
   speedMultiplier: number;
   onChangeSpeedMultiplier: (val: number) => void;
   onGrantAllItems: () => void;
+  onUnlockEverythingAllInOne?: () => void;
   onGrantSecretTuxedo: () => void;
   onGrantSpecialCollection?: () => void;
   onGrantBlackCollection?: () => void;
@@ -21,13 +24,16 @@ interface CreatorPanelModalProps {
   onGrantLeveledSuitCrates?: (amount: number) => void;
   onGrantSpecialCrates?: (amount: number) => void;
   onTestRareDropAnimation: (suitId?: string) => void;
+  peanutBank?: number;
   onAddPeanuts: (amount: number) => void;
+  onSetPeanutBank?: (amount: number) => void;
   onSetCreatorLeaderboardScore: (score: number) => Promise<void>;
   onSetCreatorLevel?: (level: number) => Promise<void>;
   leaderboardEntries: LeaderboardEntry[];
   leveledEntries?: LeveledLeaderboardEntry[];
   onDeleteLeaderboardEntry: (uid: string) => Promise<void>;
   onDeleteLeveledLeaderboardEntry?: (uid: string) => Promise<void>;
+  onCleanupDuplicateLeaderboards?: () => Promise<{ removedCount: number; leveledRemovedCount: number }>;
   bannedIps: BannedIpRecord[];
   bannedUids: BannedUidRecord[];
   onBanPlayer: (entry: LeaderboardEntry, reason: string) => Promise<{ ipBanned: boolean; ipRaw?: string }>;
@@ -47,6 +53,19 @@ interface CreatorPanelModalProps {
   onPreviewFx?: (fxType: 'score' | 'entry' | 'win') => void;
   onAdvanceSeasonTest?: () => Promise<void> | void;
   onAddTestFriend?: () => void;
+  // Gizli Görevler, Gizli Kostümler & Günlük Giriş Kontrolleri
+  secretQuestsState?: SecretQuestProgressState;
+  unlockedIds?: string[];
+  onCompleteSecretQuest?: (questId: string) => void;
+  onResetSecretQuest?: (questId: string) => void;
+  onUnlockAllSecretQuestsAndItems?: () => void;
+  onLockAllSecretQuestsAndItems?: () => void;
+  onToggleSecretCosmetic?: (cosmeticId: string) => void;
+  dailyLoginState?: DailyLoginState;
+  onResetDailyLoginToday?: () => void;
+  onAdvanceDailyLoginDay?: () => void;
+  onOpenDailyLoginModal?: () => void;
+  onOpenSecretVaultModal?: () => void;
 }
 
 export default function CreatorPanelModal({
@@ -57,6 +76,7 @@ export default function CreatorPanelModal({
   speedMultiplier,
   onChangeSpeedMultiplier,
   onGrantAllItems,
+  onUnlockEverythingAllInOne,
   onGrantSecretTuxedo,
   onGrantSpecialCollection,
   onGrantBlackCollection,
@@ -67,13 +87,16 @@ export default function CreatorPanelModal({
   onGrantLeveledSuitCrates,
   onGrantSpecialCrates,
   onTestRareDropAnimation,
+  peanutBank = 0,
   onAddPeanuts,
+  onSetPeanutBank,
   onSetCreatorLeaderboardScore,
   onSetCreatorLevel,
   leaderboardEntries,
   leveledEntries = [],
   onDeleteLeaderboardEntry,
   onDeleteLeveledLeaderboardEntry,
+  onCleanupDuplicateLeaderboards,
   bannedIps,
   bannedUids,
   onBanPlayer,
@@ -92,14 +115,37 @@ export default function CreatorPanelModal({
   onPreviewFx,
   onAdvanceSeasonTest,
   onAddTestFriend,
+  secretQuestsState,
+  unlockedIds = [],
+  onCompleteSecretQuest,
+  onResetSecretQuest,
+  onUnlockAllSecretQuestsAndItems,
+  onLockAllSecretQuestsAndItems,
+  onToggleSecretCosmetic,
+  dailyLoginState,
+  onResetDailyLoginToday,
+  onAdvanceDailyLoginDay,
+  onOpenDailyLoginModal,
+  onOpenSecretVaultModal,
 }: CreatorPanelModalProps) {
   const [customScoreInput, setCustomScoreInput] = useState<string>('999');
   const [customLevelInput, setCustomLevelInput] = useState<string>('10');
+  const [customPeanutInput, setCustomPeanutInput] = useState<string>('50000');
   const [banReasonInput, setBanReasonInput] = useState<string>('Kurallara aykırı davranış');
   const [manualIpInput, setManualIpInput] = useState<string>('');
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleApplyPeanuts = () => {
+    const parsed = Math.max(0, Math.min(9999999, Math.floor(Number(customPeanutInput) || 0)));
+    if (onSetPeanutBank) {
+      onSetPeanutBank(parsed);
+    } else {
+      onAddPeanuts(parsed - peanutBank);
+    }
+    setStatusNote(`Fıstık bakiyen ${parsed.toLocaleString('tr-TR')} F olarak ayarlandı!`);
+  };
 
   const handleApplyScore = async () => {
     const parsed = Math.max(0, Math.min(999999, Math.floor(Number(customScoreInput) || 0)));
@@ -237,6 +283,29 @@ export default function CreatorPanelModal({
               Envanter & Kaynak Yönetimi
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {onUnlockEverythingAllInOne && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUnlockEverythingAllInOne();
+                    setStatusNote(
+                      '100% HER ŞEY AÇILDI: Tüm normal/özel/siyah/smokin/seviyeli/gizli kostümler, 24 gizli eşya, tüm profil öğeleri, tüm gizli başarımlar ve 999.999 Fıstık buluta işlendi!'
+                    );
+                  }}
+                  className="sm:col-span-2 p-4 rounded-xl bg-gradient-to-r from-amber-500/35 via-fuchsia-600/30 to-emerald-500/30 hover:from-amber-500/45 hover:to-emerald-500/40 border-2 border-amber-400 text-left transition-colors cursor-pointer flex items-center gap-3 shadow-lg"
+                >
+                  <Crown className="w-6 h-6 text-amber-300 shrink-0" />
+                  <div>
+                    <div className="text-sm sm:text-base font-black text-amber-200">
+                      TEK TIKLA HER ŞEYİ AÇ (%100 Yapımcı Paketi)
+                    </div>
+                    <div className="text-xs text-amber-100/85">
+                      Marketteki + 24 Gizli Mahzen + 14/5 Kostümler + Siyah/İmparator + Profil + Tüm Başarımlar + Bulut Kaydı
+                    </div>
+                  </div>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -254,22 +323,95 @@ export default function CreatorPanelModal({
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  onAddPeanuts(1000);
-                  setStatusNote('Kasana +1000 Altın Fıstık eklendi!');
-                }}
-                className="p-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-left transition-colors cursor-pointer flex items-center gap-3"
-              >
-                <Crown className="w-5 h-5 text-amber-300 shrink-0" />
-                <div>
-                  <div className="text-sm font-bold text-white">+1.000 Fıstık Ekle</div>
-                  <div className="text-xs text-amber-200/80">
-                    Kasana anında sınırsız fıstık bas
+              <div className="sm:col-span-2 p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/60 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-amber-300 shrink-0" />
+                    <div>
+                      <div className="text-sm font-extrabold text-amber-200">
+                        Fıstık Hilesi · Bakiye Ayarla
+                      </div>
+                      <div className="text-[11px] text-amber-100/75">
+                        İstediğin fıstık miktarını yaz veya hızlı ekle (0 – 9.999.999)
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-amber-400/40 text-xs font-mono-num font-extrabold text-amber-300">
+                    Mevcut: {peanutBank.toLocaleString('tr-TR')} F
                   </div>
                 </div>
-              </button>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={9999999}
+                    value={customPeanutInput}
+                    onChange={(e) => setCustomPeanutInput(e.target.value)}
+                    placeholder="Örn: 50000"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900 border border-amber-400/45 text-sm font-mono-num font-bold text-white focus:outline-none focus:border-amber-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyPeanuts}
+                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
+                  >
+                    Fıstığı Ayarla
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: '+1.000 F', delta: 1000 },
+                    { label: '+25.000 F', delta: 25000 },
+                    { label: '+250.000 F', delta: 250000 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.delta}
+                      type="button"
+                      onClick={() => {
+                        onAddPeanuts(preset.delta);
+                        setStatusNote(
+                          `Kasana +${preset.delta.toLocaleString('tr-TR')} Altın Fıstık eklendi!`
+                        );
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900/85 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 text-[11px] font-mono-num font-bold cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSetPeanutBank) {
+                        onSetPeanutBank(9999999);
+                      } else {
+                        onAddPeanuts(9999999 - peanutBank);
+                      }
+                      setCustomPeanutInput('9999999');
+                      setStatusNote('Fıstık bakiyen MAX (9.999.999 F) yapıldı!');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 text-[11px] font-mono-num font-black cursor-pointer"
+                  >
+                    MAX (9.999.999)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSetPeanutBank) {
+                        onSetPeanutBank(0);
+                      } else {
+                        onAddPeanuts(-peanutBank);
+                      }
+                      setCustomPeanutInput('0');
+                      setStatusNote('Fıstık bakiyen 0 F olarak sıfırlandı.');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900/85 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-400/50 text-slate-300 hover:text-rose-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    Sıfırla (0)
+                  </button>
+                </div>
+              </div>
 
               {onGrantSpecialCollection && (
                 <button
@@ -620,6 +762,214 @@ export default function CreatorPanelModal({
             </div>
           </div>
 
+          {/* Gizli Mahzen, Gizli Görevler & Günlük Giriş Test Kontrolleri */}
+          {(secretQuestsState || dailyLoginState) && (
+            <div className="p-3.5 rounded-2xl bg-violet-950/25 border border-violet-500/40 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold text-violet-200 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-violet-300" />
+                  <span>Gizli Görevler (16), Gizli Eşyalar (24) & Günlük Giriş</span>
+                </h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onOpenSecretVaultModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSecretVaultModal();
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Mahzeni Aç
+                    </button>
+                  )}
+                  {onUnlockAllSecretQuestsAndItems && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUnlockAllSecretQuestsAndItems();
+                        setStatusNote('Tüm 16 gizli görev & 24 gizli eşya/kostüm açıldı!');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      Hepsini Aç
+                    </button>
+                  )}
+                  {onLockAllSecretQuestsAndItems && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLockAllSecretQuestsAndItems();
+                        setStatusNote('Gizli görevler ve 24 gizli eşya sıfırlandı (test için kilitlendi).');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-rose-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      Sıfırla / Kilitle
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Secret Quests Exact List */}
+              {secretQuestsState && (
+                <div className="max-h-56 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                  {SECRET_QUESTS.map((q) => {
+                    const cur = Math.min(q.target, secretQuestsState.progress[q.id] || 0);
+                    const done = cur >= q.target;
+                    const claimed = secretQuestsState.claimedIds.includes(q.id);
+                    const rewardNames = q.rewardCosmeticIds
+                      .map((id) => COSMETIC_BY_ID[id]?.name || id)
+                      .join(', ');
+                    return (
+                      <div
+                        key={q.id}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900/85 border border-slate-700/80 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 font-extrabold text-white truncate">
+                            {q.isCostumeQuest && (
+                              <span className="px-1 py-0.2 rounded bg-fuchsia-500/30 text-fuchsia-200 text-[9px]">
+                                KOSTÜM
+                              </span>
+                            )}
+                            <span className="truncate">{q.exactTitle}</span>
+                            <span className="font-mono-num text-amber-300 shrink-0">
+                              ({cur}/{q.target})
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-300 truncate">{q.exactCondition}</div>
+                          <div className="text-[10px] text-violet-300 truncate">Ödül: {rewardNames}</div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onCompleteSecretQuest && (!done || !claimed) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onCompleteSecretQuest(q.id);
+                                setStatusNote(`"${q.exactTitle}" görevi hazırlandı/verildi!`);
+                              }}
+                              className="px-2 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer"
+                            >
+                              {done ? 'Ödülü Ver' : 'Tamamla'}
+                            </button>
+                          )}
+                          {claimed && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold inline-flex items-center gap-0.5">
+                              <Check className="w-3 h-3" /> Açık
+                            </span>
+                          )}
+                          {onResetSecretQuest && (cur > 0 || claimed) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onResetSecretQuest(q.id);
+                                setStatusNote(`"${q.exactTitle}" görevi sıfırlandı.`);
+                              }}
+                              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer"
+                            >
+                              Sıfırla
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 24 Secret Cosmetics Quick Toggle */}
+              {onToggleSecretCosmetic && (
+                <div>
+                  <div className="text-[11px] font-bold text-amber-200 mb-1.5">
+                    24 Gizli Eşya & Kostüm Hızlı Aç/Kapat:
+                  </div>
+                  <div className="max-h-36 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 pr-1">
+                    {SECRET_VAULT_COSMETICS.map((item) => {
+                      const owned = unlockedIds.includes(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            onToggleSecretCosmetic(item.id);
+                            setStatusNote(
+                              owned
+                                ? `${item.name} kilitlendi.`
+                                : `${item.name} açıldı ve kuşandı!`
+                            );
+                          }}
+                          className={`px-2 py-1.5 rounded-lg border text-left text-[10px] font-bold cursor-pointer flex items-center justify-between gap-1 ${
+                            owned
+                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                              : 'bg-slate-900/75 border-slate-700 text-slate-300 hover:border-violet-400/50'
+                          }`}
+                        >
+                          <span className="truncate">{item.name}</span>
+                          {owned ? (
+                            <Check className="w-3 h-3 text-emerald-300 shrink-0" />
+                          ) : (
+                            <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Daily Login Debugger */}
+              {dailyLoginState && (
+                <div className="pt-2 border-t border-violet-500/25 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] text-amber-200 font-bold inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                    <span>
+                      Günlük Giriş: Gün {dailyLoginState.cycleDay}/7 · Seri {dailyLoginState.streak} · Toplam{' '}
+                      {dailyLoginState.totalDaysClaimed}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {onOpenDailyLoginModal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenDailyLoginModal();
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                      >
+                        Takvimi Aç
+                      </button>
+                    )}
+                    {onResetDailyLoginToday && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetDailyLoginToday();
+                          setStatusNote('Bugünkü günlük ödül alınmamış duruma sıfırlandı!');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        Bugünü Sıfırla
+                      </button>
+                    )}
+                    {onAdvanceDailyLoginDay && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAdvanceDailyLoginDay();
+                          setStatusNote('Günlük giriş +1 gün ilerletildi (yarınki ödül test edilebilir)!');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        +1 Gün İlerle
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Leaderboard Overrides (Klasik & Seviyeli) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -753,14 +1103,33 @@ export default function CreatorPanelModal({
               <h3 className="text-xs font-bold text-slate-400">
                 Oyuncu Moderasyonu & Ban ({leaderboardEntries.length} Kayıt)
               </h3>
-              <input
-                type="text"
-                maxLength={100}
-                value={banReasonInput}
-                onChange={(e) => setBanReasonInput(e.target.value)}
-                placeholder="Ban sebebi..."
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-400 w-full sm:w-52"
-              />
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                {onCleanupDuplicateLeaderboards && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await onCleanupDuplicateLeaderboards();
+                      const total = res.removedCount + res.leveledRemovedCount;
+                      setStatusNote(
+                        total > 0
+                          ? `Sıralama temizlendi: Klasik'ten ${res.removedCount}, Seviyeli'den ${res.leveledRemovedCount} çift/hayalet kayıt silindi!`
+                          : 'Sıralamalarda silinecek çift veya hayalet kayıt bulunamadı ✓'
+                      );
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                  >
+                    Çift Kayıtları Temizle
+                  </button>
+                )}
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={banReasonInput}
+                  onChange={(e) => setBanReasonInput(e.target.value)}
+                  placeholder="Ban sebebi..."
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-400 flex-1 sm:w-52"
+                />
+              </div>
             </div>
 
             <div className="max-h-48 overflow-y-auto flex flex-col gap-1.5 pr-1">

@@ -9,12 +9,21 @@ import {
   createEmptyDailyQuestsState,
   getTodayDateKey,
 } from '../data/dailyQuests';
+import {
+  createEmptySecretQuestState,
+  sanitizeSecretQuestState,
+} from '../data/secretQuests';
+import {
+  createDefaultDailyLoginState,
+  sanitizeDailyLoginState,
+} from '../data/dailyLogin';
 import { DEFAULT_CRATE_INVENTORY } from '../data/crates';
 import {
   BattlePassServerSeason,
   BattlePassState,
   BodyType,
   CrateInventoryState,
+  DailyLoginState,
   Difficulty,
   EquippedCosmetics,
   FriendRecord,
@@ -23,6 +32,7 @@ import {
   LeveledLeaderboardEntry,
   ProfileCustomizationState,
   SavedCharacterPreset,
+  SecretQuestProgressState,
   UpgradesState,
 } from '../types/game';
 import type { CloudUserProgress } from '../firebase';
@@ -93,6 +103,8 @@ export interface SavedProfile {
   unlockedProfileIds: string[];
   battlePass: BattlePassState;
   friends: FriendRecord[];
+  secretQuests: SecretQuestProgressState;
+  dailyLogin: DailyLoginState;
   updatedAtMs: number;
 }
 
@@ -308,6 +320,19 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
         }))
     : [];
 
+  const rawSecretQuests = sanitizeSecretQuestState(raw.secretQuests);
+  const sortedSecretProgress: Record<string, number> = {};
+  Object.keys(rawSecretQuests.progress)
+    .sort()
+    .forEach((k) => {
+      sortedSecretProgress[k] = rawSecretQuests.progress[k];
+    });
+  const secretQuests: SecretQuestProgressState = {
+    progress: sortedSecretProgress,
+    claimedIds: [...rawSecretQuests.claimedIds].sort(),
+  };
+  const dailyLogin = sanitizeDailyLoginState(raw.dailyLogin);
+
   return {
     gameMode: raw.gameMode === 'leveled' ? 'leveled' : 'classic',
     difficulty:
@@ -363,6 +388,8 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
     unlockedProfileIds,
     battlePass,
     friends,
+    secretQuests,
+    dailyLogin,
     updatedAtMs: Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0)),
   };
 }
@@ -396,6 +423,8 @@ export function createDefaultProfile(): SavedProfile {
     unlockedProfileIds: DEFAULT_UNLOCKED_PROFILE_IDS,
     battlePass: createInitialBattlePassState(),
     friends: [],
+    secretQuests: createEmptySecretQuestState(),
+    dailyLogin: createDefaultDailyLoginState(),
     updatedAtMs: 0,
   });
 }
@@ -652,6 +681,35 @@ export function persistSavedCharacters(
   }
 }
 
+const CLOUD_LAST_SYNC_TS_PREFIX = 'ucan_fil_cloud_sync_ts_v1_';
+
+export function getLastSyncedCloudUpdatedAtMs(
+  uid: string,
+  storage: StorageLike | null = getDefaultStorage()
+): number {
+  if (!storage || !uid) return 0;
+  try {
+    const raw = storage.getItem(`${CLOUD_LAST_SYNC_TS_PREFIX}${uid}`);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setLastSyncedCloudUpdatedAtMs(
+  uid: string,
+  ts: number,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage || !uid || !Number.isFinite(ts) || ts <= 0) return;
+  try {
+    storage.setItem(`${CLOUD_LAST_SYNC_TS_PREFIX}${uid}`, String(Math.floor(ts)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface MergeCloudAndLocalInput {
   localProfile: SavedProfile;
   localHighScores: HighScoreMap;
@@ -663,6 +721,7 @@ export interface MergeCloudAndLocalInput {
   isSwitchingRegisteredAccount: boolean;
   isNewDeviceForAccount: boolean;
   hasPendingLocalDirty: boolean;
+  lastSyncedCloudUpdatedAtMs?: number;
   serverSeason: BattlePassServerSeason;
   serverNowMs: number;
   todayKey?: string;
@@ -690,6 +749,7 @@ export function mergeCloudAndLocalProgress(
     isSwitchingRegisteredAccount,
     isNewDeviceForAccount,
     hasPendingLocalDirty,
+    lastSyncedCloudUpdatedAtMs = 0,
     serverSeason,
     serverNowMs,
     todayKey = getTodayDateKey(),
@@ -764,8 +824,13 @@ export function mergeCloudAndLocalProgress(
     localUpdated === 0 &&
     localProfile.peanutBank === 0 &&
     localProfile.unlockedIds.length <= DEFAULT_UNLOCKED_IDS.length;
+  const cloudUpdatedSinceLastSync =
+    cloud.updatedAtMs !== undefined &&
+    lastSyncedCloudUpdatedAtMs > 0 &&
+    cloud.updatedAtMs > lastSyncedCloudUpdatedAtMs;
   const cloudIsNewer =
-    cloud.updatedAtMs !== undefined && cloud.updatedAtMs > localUpdated + 10000;
+    cloudUpdatedSinceLastSync ||
+    (cloud.updatedAtMs !== undefined && cloud.updatedAtMs > localUpdated + 10000);
   const shouldAdoptCloudEquipped =
     isSwitchingRegisteredAccount ||
     (!hasPendingLocalDirty && (isNewDeviceForAccount || localIsEmpty || cloudIsNewer));
@@ -780,9 +845,11 @@ export function mergeCloudAndLocalProgress(
     new Set([...DEFAULT_NAME_COLORS, ...localNameColors, ...(cloud.unlockedNameColors || [])])
   ).sort();
 
-  const nextBank = isSwitchingRegisteredAccount
-    ? cloud.peanutBank
-    : Math.max(localProfile.peanutBank, cloud.peanutBank);
+  const nextBank =
+    isSwitchingRegisteredAccount ||
+    (!hasPendingLocalDirty && (isNewDeviceForAccount || localIsEmpty || cloudUpdatedSinceLastSync))
+      ? cloud.peanutBank
+      : Math.max(localProfile.peanutBank, cloud.peanutBank);
   const nextUpgrades: UpgradesState = isSwitchingRegisteredAccount
     ? cloud.upgrades
     : {
@@ -1033,6 +1100,70 @@ export function mergeCloudAndLocalProgress(
         v > (cloud.dailyQuestsDate === todayKey ? cloud.dailyQuestsProgress?.[k] || 0 : 0)
     );
 
+  const localSecret = isSwitchingRegisteredAccount
+    ? createEmptySecretQuestState()
+    : sanitizeSecretQuestState(localProfile.secretQuests);
+  const cloudSecret = sanitizeSecretQuestState(cloud.secretQuests);
+  const mergedSecretProgress: Record<string, number> = { ...localSecret.progress };
+  Object.entries(cloudSecret.progress).forEach(([k, v]) => {
+    mergedSecretProgress[k] = Math.max(mergedSecretProgress[k] || 0, v);
+  });
+  const mergedSecretClaimed = Array.from(
+    new Set([...localSecret.claimedIds, ...cloudSecret.claimedIds])
+  ).sort();
+  const nextSecretQuests: SecretQuestProgressState = {
+    progress: mergedSecretProgress,
+    claimedIds: mergedSecretClaimed,
+  };
+
+  const localDailyLogin = isSwitchingRegisteredAccount
+    ? createDefaultDailyLoginState()
+    : sanitizeDailyLoginState(localProfile.dailyLogin);
+  const cloudDailyLogin = sanitizeDailyLoginState(cloud.dailyLogin);
+  const nextDailyLogin: DailyLoginState = (() => {
+    if (isSwitchingRegisteredAccount) return cloudDailyLogin;
+    if (localDailyLogin.lastClaimDateKey === cloudDailyLogin.lastClaimDateKey) {
+      return {
+        lastClaimDateKey: localDailyLogin.lastClaimDateKey,
+        streak: Math.max(localDailyLogin.streak, cloudDailyLogin.streak),
+        totalDaysClaimed: Math.max(
+          localDailyLogin.totalDaysClaimed,
+          cloudDailyLogin.totalDaysClaimed
+        ),
+        cycleDay: Math.max(localDailyLogin.cycleDay, cloudDailyLogin.cycleDay),
+      };
+    }
+    if (
+      localDailyLogin.lastClaimDateKey > cloudDailyLogin.lastClaimDateKey ||
+      (localDailyLogin.totalDaysClaimed > cloudDailyLogin.totalDaysClaimed &&
+        !cloudDailyLogin.lastClaimDateKey)
+    ) {
+      return {
+        ...localDailyLogin,
+        totalDaysClaimed: Math.max(
+          localDailyLogin.totalDaysClaimed,
+          cloudDailyLogin.totalDaysClaimed
+        ),
+      };
+    }
+    return {
+      ...cloudDailyLogin,
+      totalDaysClaimed: Math.max(
+        localDailyLogin.totalDaysClaimed,
+        cloudDailyLogin.totalDaysClaimed
+      ),
+    };
+  })();
+
+  const secretQuestsContributed =
+    nextSecretQuests.claimedIds.length > cloudSecret.claimedIds.length ||
+    Object.entries(nextSecretQuests.progress).some(
+      ([k, v]) => v > (cloudSecret.progress[k] || 0)
+    );
+  const dailyLoginContributed =
+    nextDailyLogin.totalDaysClaimed > cloudDailyLogin.totalDaysClaimed ||
+    nextDailyLogin.lastClaimDateKey > cloudDailyLogin.lastClaimDateKey;
+
   const needsImmediateCloudPush = Boolean(
     hasPendingLocalDirty ||
       mergedUnlocked.length > cloud.unlockedIds.length ||
@@ -1051,7 +1182,9 @@ export function mergeCloudAndLocalProgress(
       scoresContributed ||
       statsContributed ||
       bpContributed ||
-      questsContributed
+      questsContributed ||
+      secretQuestsContributed ||
+      dailyLoginContributed
   );
 
   const mergedProfile = canonicalizeProfile({
@@ -1082,6 +1215,8 @@ export function mergeCloudAndLocalProgress(
     unlockedProfileIds: nextUnlockedProfileIds,
     battlePass: nextBattlePass,
     friends: nextFriends,
+    secretQuests: nextSecretQuests,
+    dailyLogin: nextDailyLogin,
     updatedAtMs: nextUpdatedAtMs,
   });
 
