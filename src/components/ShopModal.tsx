@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Check,
@@ -138,6 +138,7 @@ export default function ShopModal({
   const [nameTierFilter, setNameTierFilter] = useState<'all' | NameColorTier>('all');
   const [onlyUnlockedNames, setOnlyUnlockedNames] = useState<boolean>(false);
   const [nameSearchQuery, setNameSearchQuery] = useState<string>('');
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   const selectShopTab = (tab: ShopTab) => {
     setActiveTab(tab);
@@ -154,6 +155,12 @@ export default function ShopModal({
       }
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [activeTab, categoryFilter]);
   const [caseModalState, setCaseModalState] = useState<{
     open: boolean;
     tier: CrateTier;
@@ -359,7 +366,7 @@ export default function ShopModal({
         <aside
           aria-label="Fıstık Marketi ve Kozmetik Dolabı"
           onClick={(e) => e.stopPropagation()}
-          className={`pointer-events-auto bg-slate-900 shadow-2xl flex flex-col overflow-hidden overscroll-contain ${
+          className={`animate-modal-settle pointer-events-auto bg-slate-900 shadow-2xl flex flex-col overflow-hidden overscroll-contain ${
             isLandscape
               ? 'w-full h-full border-l border-slate-700/90 rounded-l-3xl'
               : 'w-full max-w-[500px] h-[63dvh] border-t-2 border-x border-purple-500/40 rounded-t-3xl'
@@ -532,22 +539,27 @@ export default function ShopModal({
           </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 overflow-y-auto p-3.5 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        >
           {activeTab === '3d' ? (
-            <Shop3DShowcase
-              peanutBank={peanutBank}
-              gameMode={gameMode}
-              unlockedIds={unlockedIds}
-              equipped={equipped}
-              crateInventory={crateInventory}
-              graphicsQuality={graphicsQuality}
-              onSelectOrBuyCosmetic={onSelectOrBuyCosmetic}
-              onOpenCrate={handleCrate}
-              onBuySingleCrate={(tier) => handleBuyCratePack(tier, 1)}
-              onSwitchToLeveled={onSwitchToLeveled}
-            />
+            <div key="shop-tab-3d" className="animate-dolap-tab">
+              <Shop3DShowcase
+                peanutBank={peanutBank}
+                gameMode={gameMode}
+                unlockedIds={unlockedIds}
+                equipped={equipped}
+                crateInventory={crateInventory}
+                graphicsQuality={graphicsQuality}
+                onSelectOrBuyCosmetic={onSelectOrBuyCosmetic}
+                onOpenCrate={handleCrate}
+                onBuySingleCrate={(tier) => handleBuyCratePack(tier, 1)}
+                onSwitchToLeveled={onSwitchToLeveled}
+              />
+            </div>
           ) : activeTab === 'market' ? (
-            <div className="flex flex-col gap-5">
+            <div key="shop-tab-market" className="flex flex-col gap-5 animate-dolap-tab">
               {/* Mystery Boxes Section with Bulk Buy */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2.5">
@@ -920,7 +932,7 @@ export default function ShopModal({
               </div>
             </div>
           ) : activeTab === 'crateInventory' ? (
-            <div className="flex flex-col gap-4">
+            <div key="shop-tab-crateInventory" className="flex flex-col gap-4 animate-dolap-tab">
               {/* Inventory Banner */}
               <div className="p-3.5 rounded-xl bg-slate-800/80 border border-cyan-500/40 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -1186,12 +1198,13 @@ export default function ShopModal({
                       key: 'all' | CosmeticCategory | 'special_suit' | 'special' | 'black' | 'leveled';
                       label: string;
                     }[]
-                  ).map((cat) => (
+                  ).map((cat, pillIdx) => (
                     <button
                       key={cat.key}
                       type="button"
                       onClick={() => setCategoryFilter(cat.key)}
-                      className={`py-1.5 px-1 rounded-md text-[10px] font-semibold font-mono-num transition-all duration-200 cursor-pointer text-center truncate ${
+                      style={{ animationDelay: `${pillIdx * 20}ms` }}
+                      className={`animate-dolap-pill py-1.5 px-1 rounded-md text-[10px] font-semibold font-mono-num transition-all duration-200 cursor-pointer text-center truncate ${
                         categoryFilter === cat.key
                           ? cat.key === 'leveled'
                             ? 'bg-emerald-500 text-slate-950 font-extrabold scale-[1.02]'
@@ -1367,11 +1380,11 @@ export default function ShopModal({
 
                     return (
                       <button
-                        key={item.id}
+                        key={`${categoryFilter}-${item.id}`}
                         type="button"
                         onClick={() => onSelectOrBuyCosmetic(item)}
                         disabled={isModeBlocked || (!isUnlocked && (isDropOnly || !canAfford))}
-                        style={{ animationDelay: `${Math.min(idx, 12) * 18}ms` }}
+                        style={{ animationDelay: `${Math.min(idx, 12) * 28}ms` }}
                         className={`animate-dolap-card flex flex-col justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors ${
                           isEquipped
                             ? isLeveledExclusive
@@ -1500,12 +1513,12 @@ export default function ShopModal({
               </div>
             </div>
           ) : (
-            <div className="flex flex-col gap-3.5">
+            <div key="shop-tab-nameColors" className="flex flex-col gap-3.5 animate-dolap-tab">
               {/* Active Name Color Banner */}
               <div className="p-3 rounded-xl bg-slate-800/75 border border-rose-500/40 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[11px] font-semibold text-slate-400">
-                    Aktif İsim Önizlemesi ({unlockedNameColorSet.size - 1}/32 Açık)
+                    Aktif İsim Önizlemesi ({unlockedNameColorSet.size - 1}/{NAME_COLOR_CATALOG.length - 1} Açık)
                   </div>
                   <StyledPlayerName
                     name={previewPlayerName || 'Uçan Fil'}
@@ -1630,6 +1643,15 @@ export default function ShopModal({
                             </span>
                           ) : isUnlocked ? (
                             <span className="text-slate-300 font-medium">Kuşan</span>
+                          ) : item.cost <= 0 ? (
+                            <span className="inline-flex items-center gap-1 font-bold text-cyan-300">
+                              <Lock className="w-3 h-3" />
+                              {item.id.startsWith('nc_league_')
+                                ? 'Sezon Ligi'
+                                : item.id.startsWith('nc_trophy_')
+                                  ? 'Kupa Yolu'
+                                  : 'Battle Pass'}
+                            </span>
                           ) : (
                             <span
                               className={`inline-flex items-center gap-1 font-mono-num font-bold ${

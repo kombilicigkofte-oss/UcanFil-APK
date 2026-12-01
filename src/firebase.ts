@@ -34,9 +34,15 @@ import {
   LeveledLeaderboardEntry,
   ProfileCustomizationState,
   SavedCharacterPreset,
+  SeasonLeagueState,
   SecretQuestProgressState,
+  TrophyRoadState,
   UpgradesState,
+  WinStreakState,
 } from './types/game';
+import { sanitizeSeasonLeagueState } from './data/seasonLeagues';
+import { sanitizeWinStreakState } from './data/winStreak';
+import { sanitizeTrophyRoadState } from './data/trophyRoad';
 import {
   BATTLE_PASS_PREMIUM_COST,
   BATTLE_PASS_SEASON_DAYS,
@@ -676,6 +682,9 @@ export interface CloudUserProgress {
   friends?: FriendRecord[];
   secretQuests?: SecretQuestProgressState;
   dailyLogin?: DailyLoginState;
+  seasonLeague?: SeasonLeagueState;
+  winStreak?: WinStreakState;
+  trophyRoad?: TrophyRoadState;
   updatedAtMs?: number;
 }
 
@@ -902,7 +911,7 @@ function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProg
       : [],
     profileCustomization: sanitizeProfileCustomization(data.profileCustomization),
     unlockedProfileIds: Array.isArray(data.unlockedProfileIds)
-      ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 200)
+      ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 260)
       : [...DEFAULT_UNLOCKED_PROFILE_IDS],
     battlePass: sanitizeBattlePassState(data.battlePass),
     friends: Array.isArray(data.friends)
@@ -917,6 +926,9 @@ function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProg
       : [],
     secretQuests: sanitizeSecretQuestState(data.secretQuests),
     dailyLogin: sanitizeDailyLoginState(data.dailyLogin),
+    seasonLeague: sanitizeSeasonLeagueState(data.seasonLeague, sanitizeBattlePassState(data.battlePass).seasonNumber),
+    winStreak: sanitizeWinStreakState(data.winStreak),
+    trophyRoad: sanitizeTrophyRoadState(data.trophyRoad),
     updatedAtMs,
   };
 }
@@ -1021,7 +1033,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       ...DEFAULT_UNLOCKED_PROFILE_IDS,
       ...(progress.unlockedProfileIds || []).map((id) => String(id).slice(0, 40)),
     ])
-  ).slice(0, 200);
+  ).slice(0, 260);
   const safeBattlePass = sanitizeBattlePassState(progress.battlePass);
   const safeFriends = (progress.friends || [])
     .slice(0, 50)
@@ -1034,6 +1046,9 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
 
   const safeSecretQuests = sanitizeSecretQuestState(progress.secretQuests);
   const safeDailyLogin = sanitizeDailyLoginState(progress.dailyLogin);
+  const safeSeasonLeague = sanitizeSeasonLeagueState(progress.seasonLeague, safeBattlePass.seasonNumber);
+  const safeWinStreak = sanitizeWinStreakState(progress.winStreak);
+  const safeTrophyRoad = sanitizeTrophyRoadState(progress.trophyRoad);
 
   try {
     await setDoc(doc(db, 'users', uid), {
@@ -1128,6 +1143,9 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       friends: safeFriends,
       secretQuests: safeSecretQuests,
       dailyLogin: safeDailyLogin,
+      seasonLeague: safeSeasonLeague,
+      winStreak: safeWinStreak,
+      trophyRoad: safeTrophyRoad,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

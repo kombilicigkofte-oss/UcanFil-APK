@@ -361,6 +361,22 @@
   background-image: linear-gradient(120deg, #facc15, #22d3ee, #f43f5e, #ffffff, #f59e0b);
   filter: drop-shadow(0 0 11px rgba(250, 204, 21, 0.7));
 }
+.nc_league_gold {
+  background-image: linear-gradient(110deg, #fef08a, #facc15, #f59e0b, #ffffff);
+  filter: drop-shadow(0 0 9px rgba(250, 204, 21, 0.6));
+}
+.nc_league_legend {
+  background-image: linear-gradient(120deg, #f43f5e, #facc15, #ffffff, #e11d48, #fde047);
+  filter: drop-shadow(0 0 12px rgba(244, 63, 94, 0.75));
+}
+.nc_trophy_champ {
+  background-image: linear-gradient(110deg, #fde047, #38bdf8, #f59e0b, #ffffff);
+  filter: drop-shadow(0 0 9px rgba(56, 189, 248, 0.6));
+}
+.nc_trophy_galaxy {
+  background-image: linear-gradient(120deg, #c084fc, #facc15, #22d3ee, #f43f5e, #ffffff);
+  filter: drop-shadow(0 0 12px rgba(192, 132, 252, 0.75));
+}
 
 @keyframes nameGoldShimmer {
   0%, 100% {
@@ -377,6 +393,15 @@
   }
   50% {
     filter: drop-shadow(0 0 10px rgba(236, 72, 153, 1)) drop-shadow(0 0 22px rgba(34, 211, 238, 0.92));
+  }
+}
+
+@keyframes nameLeagueMasterGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 5px rgba(192, 132, 252, 0.85)) drop-shadow(0 0 12px rgba(250, 204, 21, 0.55));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.95)) drop-shadow(0 0 20px rgba(192, 132, 252, 0.9));
   }
 }
 
@@ -403,6 +428,13 @@
   align-items: center;
   gap: 0.25rem;
   animation: nameCosmicPulse 1.45s ease-in-out infinite;
+}
+
+.ne-league-master {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  animation: nameLeagueMasterGlow 1.65s ease-in-out infinite;
 }
 
 .ne-spark-icon {
@@ -448,7 +480,7 @@
 @keyframes modalSettleIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.985);
+    transform: translate3d(0, 22px, 0) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -457,13 +489,13 @@
 }
 
 .animate-modal-settle {
-  animation: modalSettleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modalSettleIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes dolapTabEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.985);
+    transform: translate3d(0, 18px, 0) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -474,7 +506,18 @@
 @keyframes dolapCardEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.96);
+    transform: translate3d(0, 22px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dolapPillEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.94);
   }
   100% {
     opacity: 1;
@@ -483,17 +526,18 @@
 }
 
 .animate-dolap-tab {
-  animation: dolapTabEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dolapTabEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-dolap-card {
-  animation: dolapCardEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dolapCardEnter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dolap-pill {
+  animation: dolapPillEnter 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-modal-settle,
-  .animate-dolap-tab,
-  .animate-dolap-card,
   .animate-level-card,
   .animate-level-badge,
   .animate-level-badge-delayed,

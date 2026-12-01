@@ -112,9 +112,33 @@ import {
 } from '../firebase';
 import AuthModal from './AuthModal';
 import BattlePassModal from './BattlePassModal';
+import CompetitiveHubModal, { CompetitiveHubTab } from './CompetitiveHubModal';
 import CreatorPanelModal from './CreatorPanelModal';
 import DailyLoginModal from './DailyLoginModal';
 import SecretVaultModal from './SecretVaultModal';
+import {
+  LEAGUE_TIERS,
+  LEAGUE_TIER_BY_ID,
+  LeagueRewardGrant,
+  calculateRunLeaguePointsDelta,
+  getHigherLeagueTier,
+  getLeagueProgressDetails,
+  getLeagueTierForPoints,
+  rolloverSeasonLeagueState,
+} from '../data/seasonLeagues';
+import {
+  STREAK_CLASSIC_MIN_SCORE,
+  STREAK_MILESTONES,
+  applyRunToWinStreak,
+  createInitialWinStreakState,
+} from '../data/winStreak';
+import {
+  TROPHY_ROAD_NODE_BY_ID,
+  TROPHY_ROAD_NODES,
+  calculateTrophiesFromRunScore,
+  createInitialTrophyRoadState,
+  getTrophyRoadSummary,
+} from '../data/trophyRoad';
 import {
   ACHIEVEMENT_BY_ID,
   LEVELED_ACHIEVEMENTS,
@@ -164,10 +188,14 @@ import {
   ProfileCustomizationState,
   ProfileItemCategory,
   SavedCharacterPreset,
+  SeasonLeagueState,
   SecretQuestProgressState,
+  TrophyRoadState,
   UpgradesState,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  WinStreakState,
+  LeagueTierId,
 } from '../types/game';
 import {
   DailyQuestDefinition,
@@ -367,6 +395,9 @@ export default function FlappyElephantGame() {
     initialProfile.secretQuests
   );
   const [dailyLogin, setDailyLogin] = useState<DailyLoginState>(initialProfile.dailyLogin);
+  const [seasonLeague, setSeasonLeague] = useState<SeasonLeagueState>(initialProfile.seasonLeague);
+  const [winStreak, setWinStreak] = useState<WinStreakState>(initialProfile.winStreak);
+  const [trophyRoad, setTrophyRoad] = useState<TrophyRoadState>(initialProfile.trophyRoad);
   const [serverSeason, setServerSeason] = useState<BattlePassServerSeason>(() =>
     createDefaultServerSeason(Date.now())
   );
@@ -406,6 +437,8 @@ export default function FlappyElephantGame() {
   const [isCreatorPanelOpen, setIsCreatorPanelOpen] = useState<boolean>(false);
   const [isSecretVaultOpen, setIsSecretVaultOpen] = useState<boolean>(false);
   const [isDailyLoginOpen, setIsDailyLoginOpen] = useState<boolean>(false);
+  const [isCompetitiveOpen, setIsCompetitiveOpen] = useState<boolean>(false);
+  const [competitiveTab, setCompetitiveTab] = useState<CompetitiveHubTab>('league');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'guest'>('login');
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
@@ -460,6 +493,9 @@ export default function FlappyElephantGame() {
   });
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [lastCloudSyncedAtMs, setLastCloudSyncedAtMs] = useState<number>(0);
+  const [lastLocalSavedAtMs, setLastLocalSavedAtMs] = useState<number>(
+    () => initialProfile.updatedAtMs || Date.now()
+  );
   const [cloudSyncErrorMsg, setCloudSyncErrorMsg] = useState<string | null>(null);
   const [bannedIps, setBannedIps] = useState<BannedIpRecord[]>([]);
   const [bannedUids, setBannedUids] = useState<BannedUidRecord[]>([]);
@@ -494,6 +530,20 @@ export default function FlappyElephantGame() {
   const [dropBanner, setDropBanner] = useState<string | null>(null);
   const [rareExplosionItem, setRareExplosionItem] = useState<CosmeticItem | null>(null);
   const [rareExplosionIsTest, setRareExplosionIsTest] = useState<boolean>(false);
+  const [runCompetitiveSummary, setRunCompetitiveSummary] = useState<{
+    didWin: boolean;
+    lpDelta: number;
+    newPoints: number;
+    tierName: string;
+    tierColor: string;
+    promotedToName: string | null;
+    demotedToName: string | null;
+    prevStreak: number;
+    nextStreak: number;
+    brokeStreak: boolean;
+    trophiesEarned: number;
+    totalTrophies: number;
+  } | null>(null);
 
   const [highScores, setHighScores] = useState<HighScoreMap>(() => loadHighScores());
   const [isNewRecord, setIsNewRecord] = useState<boolean>(false);
@@ -556,6 +606,9 @@ export default function FlappyElephantGame() {
   const friendsRef = useRef<FriendRecord[]>(initialProfile.friends);
   const secretQuestsRef = useRef<SecretQuestProgressState>(initialProfile.secretQuests);
   const dailyLoginRef = useRef<DailyLoginState>(initialProfile.dailyLogin);
+  const seasonLeagueRef = useRef<SeasonLeagueState>(initialProfile.seasonLeague);
+  const winStreakRef = useRef<WinStreakState>(initialProfile.winStreak);
+  const trophyRoadRef = useRef<TrophyRoadState>(initialProfile.trophyRoad);
   const dailyAutoPopupCheckedRef = useRef<boolean>(false);
   const serverSeasonRef = useRef<BattlePassServerSeason>(serverSeason);
   const serverOffsetMsRef = useRef<number>(0);
@@ -566,6 +619,8 @@ export default function FlappyElephantGame() {
   const justHydratedSkipEchoRef = useRef<string | null>(null);
   const dailyQuestsStateRef = useRef<DailyQuestsState>(dailyQuestsState);
   const lastSavedMutationAtRef = useRef<number>(0);
+  const lastCloudWriteStartedAtRef = useRef<number>(0);
+  const activeCloudWriteCountRef = useRef<number>(0);
   const cloudFlushTimerRef = useRef<number | null>(null);
   const latestCloudPayloadRef = useRef<{
     uid: string;
@@ -764,6 +819,15 @@ export default function FlappyElephantGame() {
     dailyLoginRef.current = dailyLogin;
   }, [dailyLogin]);
   useEffect(() => {
+    seasonLeagueRef.current = seasonLeague;
+  }, [seasonLeague]);
+  useEffect(() => {
+    winStreakRef.current = winStreak;
+  }, [winStreak]);
+  useEffect(() => {
+    trophyRoadRef.current = trophyRoad;
+  }, [trophyRoad]);
+  useEffect(() => {
     serverSeasonRef.current = serverSeason;
   }, [serverSeason]);
   useEffect(() => {
@@ -871,6 +935,9 @@ export default function FlappyElephantGame() {
       friends: friendsRef.current,
       secretQuests: secretQuestsRef.current,
       dailyLogin: dailyLoginRef.current,
+      seasonLeague: seasonLeagueRef.current,
+      winStreak: winStreakRef.current,
+      trophyRoad: trophyRoadRef.current,
       updatedAtMs: profileUpdatedAtMsRef.current,
     };
   }, []);
@@ -913,6 +980,9 @@ export default function FlappyElephantGame() {
       friends: friendsRef.current,
       secretQuests: secretQuestsRef.current,
       dailyLogin: dailyLoginRef.current,
+      seasonLeague: seasonLeagueRef.current,
+      winStreak: winStreakRef.current,
+      trophyRoad: trophyRoadRef.current,
     }),
     []
   );
@@ -924,17 +994,23 @@ export default function FlappyElephantGame() {
     }
     const payload = latestCloudPayloadRef.current;
     if (!payload) return;
-    latestCloudPayloadRef.current = null;
+    lastCloudWriteStartedAtRef.current = Date.now();
+    activeCloudWriteCountRef.current += 1;
     setCloudSyncStatus('syncing');
     setCloudSyncErrorMsg(null);
     saveCloudUserProgress(payload.uid, payload.progress)
       .then(() => {
+        if (latestCloudPayloadRef.current?.mutationId === payload.mutationId) {
+          latestCloudPayloadRef.current = null;
+        }
         if (lastSavedMutationAtRef.current <= payload.mutationId) {
           markProfileDirtyUid(null);
         }
         const now = Date.now();
-        setLastSyncedCloudUpdatedAtMs(payload.uid, now);
+        const serverAwareTs = Math.max(now + serverOffsetMsRef.current + 3000, now + 3000);
+        setLastSyncedCloudUpdatedAtMs(payload.uid, serverAwareTs);
         setLastCloudSyncedAtMs(now);
+        setLastLocalSavedAtMs(now);
         setCloudSyncStatus('synced');
         setCloudSyncErrorMsg(null);
       })
@@ -946,6 +1022,9 @@ export default function FlappyElephantGame() {
         setCloudSyncStatus('error');
         setCloudSyncErrorMsg('Bulut kaydı bekletildi — internetini kontrol et.');
         console.warn('Cloud progress save deferred (kept local dirty backup):', err);
+      })
+      .finally(() => {
+        activeCloudWriteCountRef.current = Math.max(0, activeCloudWriteCountRef.current - 1);
       });
   }, []);
 
@@ -958,6 +1037,7 @@ export default function FlappyElephantGame() {
         existingSelfLeveled?: LeveledLeaderboardEntry | null;
         isSwitchingRegisteredAccount?: boolean;
         isNewDeviceForAccount?: boolean;
+        forceKeepLocalChoices?: boolean;
       }
     ) => {
       const hasPendingLocalDirty =
@@ -976,6 +1056,7 @@ export default function FlappyElephantGame() {
         isNewDeviceForAccount: Boolean(options?.isNewDeviceForAccount),
         hasPendingLocalDirty,
         lastSyncedCloudUpdatedAtMs: lastSyncedCloudTs,
+        forceKeepLocalChoices: Boolean(options?.forceKeepLocalChoices),
         serverSeason: serverSeasonRef.current,
         serverNowMs: Date.now() + serverOffsetMsRef.current,
       });
@@ -1032,6 +1113,9 @@ export default function FlappyElephantGame() {
       friendsRef.current = mergedProfile.friends;
       secretQuestsRef.current = mergedProfile.secretQuests;
       dailyLoginRef.current = mergedProfile.dailyLogin;
+      seasonLeagueRef.current = mergedProfile.seasonLeague;
+      winStreakRef.current = mergedProfile.winStreak;
+      trophyRoadRef.current = mergedProfile.trophyRoad;
       dailyQuestsStateRef.current = mergedDailyQuests;
       savedCharactersRef.current = mergedSavedCharacters;
 
@@ -1061,6 +1145,9 @@ export default function FlappyElephantGame() {
       setFriends(mergedProfile.friends);
       setSecretQuests(mergedProfile.secretQuests);
       setDailyLogin(mergedProfile.dailyLogin);
+      setSeasonLeague(mergedProfile.seasonLeague);
+      setWinStreak(mergedProfile.winStreak);
+      setTrophyRoad(mergedProfile.trophyRoad);
       setDailyQuestsState(mergedDailyQuests);
       setSavedCharacters(mergedSavedCharacters);
 
@@ -1080,6 +1167,7 @@ export default function FlappyElephantGame() {
         dailyQuests: mergedDailyQuests,
         savedCharacters: mergedSavedCharacters,
       });
+      setLastLocalSavedAtMs(Date.now());
 
       return { mergedScores, needsImmediateCloudPush };
     },
@@ -1087,31 +1175,79 @@ export default function FlappyElephantGame() {
   );
 
   const handleManualCloudSync = useCallback(async (): Promise<boolean> => {
+    const now = Date.now();
+    profileUpdatedAtMsRef.current = now;
+    flushAllLocalSaveSnapshots({
+      profile: buildCurrentSavedProfile(),
+      highScores: highScoresRef.current,
+      dailyQuests: dailyQuestsStateRef.current,
+      savedCharacters: savedCharactersRef.current,
+    });
+    setLastLocalSavedAtMs(now);
+
     const currentUser = userRef.current;
-    if (!currentUser || currentUser.isGuest) return false;
+    if (!currentUser || currentUser.isGuest) {
+      return true;
+    }
+
+    if (cloudFlushTimerRef.current !== null) {
+      window.clearTimeout(cloudFlushTimerRef.current);
+      cloudFlushTimerRef.current = null;
+    }
+    cloudHydratedUidRef.current = currentUser.uid;
+    setCloudHydratedUid(currentUser.uid);
+    lastCloudWriteStartedAtRef.current = Date.now();
+    activeCloudWriteCountRef.current += 1;
     setCloudSyncStatus('syncing');
     setCloudSyncErrorMsg(null);
     try {
-      const latestCloud = await fetchCloudUserProgress(currentUser.uid);
-      const { mergedScores, needsImmediateCloudPush } = applyMergedCloudSnapshot(
-        latestCloud,
-        currentUser
-      );
-      if (needsImmediateCloudPush || getPendingDirtyUid() === currentUser.uid || !latestCloud) {
-        await saveCloudUserProgress(currentUser.uid, buildCloudProgressPayload(mergedScores));
-        markProfileDirtyUid(null);
+      let latestCloud: Awaited<ReturnType<typeof fetchCloudUserProgress>> = null;
+      try {
+        latestCloud = await fetchCloudUserProgress(currentUser.uid);
+      } catch {
+        latestCloud = null;
       }
-      const now = Date.now();
-      setLastSyncedCloudUpdatedAtMs(currentUser.uid, now);
-      setLastCloudSyncedAtMs(now);
+      let targetScores = highScoresRef.current;
+      if (latestCloud) {
+        const mergedRes = applyMergedCloudSnapshot(latestCloud, currentUser, {
+          forceKeepLocalChoices: true,
+        });
+        targetScores = mergedRes.mergedScores;
+      }
+      await saveCloudUserProgress(currentUser.uid, buildCloudProgressPayload(targetScores));
+      latestCloudPayloadRef.current = null;
+      markProfileDirtyUid(null);
+      const doneAt = Date.now();
+      const serverAwareTs = Math.max(doneAt + serverOffsetMsRef.current + 3000, doneAt + 3000);
+      setLastSyncedCloudUpdatedAtMs(currentUser.uid, serverAwareTs);
+      setLastCloudSyncedAtMs(doneAt);
+      setLastLocalSavedAtMs(doneAt);
       setCloudSyncStatus('synced');
+      setCloudSyncErrorMsg(null);
       return true;
-    } catch {
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : '';
+      const detail = code || msg;
+      let friendly = 'Cihazına kaydedildi ama buluta ulaşılamadı; internetini kontrol edip tekrar dene.';
+      if (detail.includes('permission-denied') || detail.includes('PERMISSION_DENIED')) {
+        friendly = 'Cihazına kaydedildi ama bulut yazma izni reddedildi; hesabını kontrol et.';
+      } else if (detail.includes('resource-exhausted') || detail.includes('Quota')) {
+        friendly = 'Cihazına kaydedildi ama günlük bulut kotası doldu; daha sonra tekrar dene.';
+      } else if (detail.includes('unavailable') || detail.includes('offline')) {
+        friendly = 'Cihazına kaydedildi ama internet/bulut bağlantısı kurulamadı.';
+      }
+      markProfileDirtyUid(currentUser.uid);
       setCloudSyncStatus('error');
-      setCloudSyncErrorMsg('Bulut bağlantısı başarısız — tekrar dene.');
+      setCloudSyncErrorMsg(friendly);
       return false;
+    } finally {
+      activeCloudWriteCountRef.current = Math.max(0, activeCloudWriteCountRef.current - 1);
     }
-  }, [applyMergedCloudSnapshot, buildCloudProgressPayload]);
+  }, [applyMergedCloudSnapshot, buildCloudProgressPayload, buildCurrentSavedProfile]);
 
   useEffect(() => {
     if (!user || user.isGuest || cloudHydratedUid !== user.uid) return;
@@ -1133,6 +1269,15 @@ export default function FlappyElephantGame() {
         if (!cloud) return;
         const lastSynced = getLastSyncedCloudUpdatedAtMs(targetUid);
         const incomingTs = cloud.updatedAtMs || 0;
+        if (activeCloudWriteCountRef.current > 0) {
+          return;
+        }
+        if (
+          Date.now() - lastCloudWriteStartedAtRef.current < 4000 &&
+          incomingTs <= profileUpdatedAtMsRef.current + 4000
+        ) {
+          return;
+        }
         if (incomingTs > 0 && lastSynced > 0 && incomingTs <= lastSynced) {
           return;
         }
@@ -1142,14 +1287,29 @@ export default function FlappyElephantGame() {
         }
         const { mergedScores, needsImmediateCloudPush } = applyMergedCloudSnapshot(
           cloud,
-          user
+          user,
+          {
+            forceKeepLocalChoices: getPendingDirtyUid() === targetUid,
+          }
         );
         if (needsImmediateCloudPush && getPendingDirtyUid() === targetUid) {
+          lastCloudWriteStartedAtRef.current = Date.now();
+          activeCloudWriteCountRef.current += 1;
           void saveCloudUserProgress(targetUid, buildCloudProgressPayload(mergedScores))
             .then(() => {
               markProfileDirtyUid(null);
+              const doneAt = Date.now();
+              const serverAwareTs = Math.max(
+                doneAt + serverOffsetMsRef.current + 3000,
+                doneAt + 3000
+              );
+              setLastSyncedCloudUpdatedAtMs(targetUid, serverAwareTs);
+              setLastCloudSyncedAtMs(doneAt);
             })
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => {
+              activeCloudWriteCountRef.current = Math.max(0, activeCloudWriteCountRef.current - 1);
+            });
         }
       },
       () => {
@@ -1165,8 +1325,43 @@ export default function FlappyElephantGame() {
     const queued = pendingCloudSnapshotRef.current;
     if (!queued || !user || user.isGuest || cloudHydratedUid !== user.uid) return;
     pendingCloudSnapshotRef.current = null;
-    applyMergedCloudSnapshot(queued, user);
+    applyMergedCloudSnapshot(queued, user, {
+      forceKeepLocalChoices: getPendingDirtyUid() === user.uid,
+    });
   }, [gameState, user, cloudHydratedUid, applyMergedCloudSnapshot]);
+
+  const refreshCloudOnForeground = useCallback(async () => {
+    const currentUser = userRef.current;
+    if (!currentUser || currentUser.isGuest || cloudHydratedUidRef.current !== currentUser.uid) {
+      return;
+    }
+    if (activeCloudWriteCountRef.current > 0) return;
+    try {
+      const latestCloud = await fetchCloudUserProgress(currentUser.uid);
+      const isDirty = getPendingDirtyUid() === currentUser.uid;
+      const { mergedScores, needsImmediateCloudPush } = applyMergedCloudSnapshot(
+        latestCloud,
+        currentUser,
+        { forceKeepLocalChoices: isDirty }
+      );
+      if (needsImmediateCloudPush || isDirty || !latestCloud) {
+        lastCloudWriteStartedAtRef.current = Date.now();
+        activeCloudWriteCountRef.current += 1;
+        try {
+          await saveCloudUserProgress(currentUser.uid, buildCloudProgressPayload(mergedScores));
+          markProfileDirtyUid(null);
+          const doneAt = Date.now();
+          const serverAwareTs = Math.max(doneAt + serverOffsetMsRef.current + 3000, doneAt + 3000);
+          setLastSyncedCloudUpdatedAtMs(currentUser.uid, serverAwareTs);
+          setLastCloudSyncedAtMs(doneAt);
+        } finally {
+          activeCloudWriteCountRef.current = Math.max(0, activeCloudWriteCountRef.current - 1);
+        }
+      }
+    } catch {
+      // Transient foreground check errors will retry cleanly later
+    }
+  }, [applyMergedCloudSnapshot, buildCloudProgressPayload]);
 
   useEffect(() => {
     const syncFlushAll = () => {
@@ -1174,7 +1369,8 @@ export default function FlappyElephantGame() {
       const isPreHydration = Boolean(
         currentUser && !currentUser.isGuest && cloudHydratedUidRef.current !== currentUser.uid
       );
-      if (!isPreHydration) {
+      const hasDirty = Boolean(currentUser && getPendingDirtyUid() === currentUser.uid);
+      if (!isPreHydration || hasDirty) {
         flushAllLocalSaveSnapshots({
           profile: buildCurrentSavedProfile(),
           highScores: highScoresRef.current,
@@ -1190,7 +1386,7 @@ export default function FlappyElephantGame() {
       }
       const currentUser = userRef.current;
       if (currentUser && !currentUser.isGuest && cloudHydratedUidRef.current === currentUser.uid) {
-        void handleManualCloudSync();
+        void refreshCloudOnForeground();
       }
     };
     const onVisibility = () => {
@@ -1207,7 +1403,7 @@ export default function FlappyElephantGame() {
           cloudHydratedUidRef.current === currentUser.uid &&
           gameStateRef.current !== 'PLAYING'
         ) {
-          void handleManualCloudSync();
+          void refreshCloudOnForeground();
         }
       }
     };
@@ -1222,7 +1418,7 @@ export default function FlappyElephantGame() {
       document.removeEventListener('visibilitychange', onVisibility);
       syncFlushAll();
     };
-  }, [buildCurrentSavedProfile, flushPendingCloudSave, handleManualCloudSync]);
+  }, [buildCurrentSavedProfile, flushPendingCloudSave, refreshCloudOnForeground]);
 
   // Server-controlled 30-day Battle Pass Season & Daily/Weekly Quest Rollover sync
   const refreshServerSeason = useCallback(async () => {
@@ -1234,6 +1430,15 @@ export default function FlappyElephantGame() {
     setBattlePass((prev) => {
       const next = rolloverBattlePassToSeason(prev, res.season, Date.now() + res.serverOffsetMs);
       battlePassRef.current = next;
+      return next;
+    });
+    setSeasonLeague((prev) => {
+      const next = rolloverSeasonLeagueState(
+        prev,
+        res.season.seasonNumber,
+        Date.now() + res.serverOffsetMs
+      );
+      seasonLeagueRef.current = next;
       return next;
     });
   }, []);
@@ -1277,6 +1482,11 @@ export default function FlappyElephantGame() {
       secretClaimed: secretQuests.claimedIds,
       dailyLoginClaimed: dailyLogin.totalDaysClaimed,
       dailyLoginDate: dailyLogin.lastClaimDateKey,
+      leagueClaimed: seasonLeague.claimedTiers,
+      leagueSeason: seasonLeague.seasonNumber,
+      leaguePts: seasonLeague.leaguePoints,
+      streakClaimed: winStreak.claimedMilestones,
+      trophyClaimed: trophyRoad.claimedNodes,
     });
     const dataSig = JSON.stringify({
       importantSig,
@@ -1289,6 +1499,9 @@ export default function FlappyElephantGame() {
       battlePass,
       secretQuests,
       dailyLogin,
+      seasonLeague,
+      winStreak,
+      trophyRoad,
     });
     let hasImportantChange = false;
     let hasAnyMutation = false;
@@ -1298,10 +1511,25 @@ export default function FlappyElephantGame() {
     );
 
     if (isPreHydrationRegistered) {
-      return;
-    }
-
-    if (prevDataSignatureRef.current === null || isPostHydrationCommit) {
+      if (prevDataSignatureRef.current === null) {
+        prevDataSignatureRef.current = dataSig;
+        prevImportantSignatureRef.current = importantSig;
+        return;
+      }
+      if (prevDataSignatureRef.current === dataSig) {
+        return;
+      }
+      hasAnyMutation = true;
+      prevDataSignatureRef.current = dataSig;
+      profileUpdatedAtMsRef.current = Date.now();
+      if (prevImportantSignatureRef.current !== importantSig) {
+        hasImportantChange = true;
+        prevImportantSignatureRef.current = importantSig;
+      }
+      if (user) {
+        markProfileDirtyUid(user.uid);
+      }
+    } else if (prevDataSignatureRef.current === null || isPostHydrationCommit) {
       prevDataSignatureRef.current = dataSig;
       prevImportantSignatureRef.current = importantSig;
       if (isPostHydrationCommit) {
@@ -1347,11 +1575,17 @@ export default function FlappyElephantGame() {
       friends,
       secretQuests,
       dailyLogin,
+      seasonLeague,
+      winStreak,
+      trophyRoad,
       updatedAtMs: profileUpdatedAtMsRef.current,
     });
     saveHighScores(highScores);
     saveDailyQuests(dailyQuestsState);
     persistSavedCharacters(savedCharacters);
+    if (hasAnyMutation) {
+      setLastLocalSavedAtMs(Date.now());
+    }
 
     if (user && !user.isGuest && cloudHydratedUid === user.uid) {
       const pendingDirty = getPendingDirtyUid() === user.uid;
@@ -1402,6 +1636,9 @@ export default function FlappyElephantGame() {
           friends,
           secretQuests,
           dailyLogin,
+          seasonLeague,
+          winStreak,
+          trophyRoad,
         },
       };
 
@@ -1449,6 +1686,9 @@ export default function FlappyElephantGame() {
     friends,
     secretQuests,
     dailyLogin,
+    seasonLeague,
+    winStreak,
+    trophyRoad,
     user,
     cloudHydratedUid,
     flushPendingCloudSave,
@@ -1546,24 +1786,19 @@ export default function FlappyElephantGame() {
   const setActiveEquipped = useCallback(
     (updater: (prev: EquippedCosmetics) => EquippedCosmetics) => {
       if (gameModeRef.current === 'leveled') {
-        setLeveledEquipped((prev) => {
-          const next = updater(prev);
-          leveledEquippedRef.current = next;
-          activeEquippedRef.current = next;
-          return next;
-        });
+        const next = updater(leveledEquippedRef.current);
+        leveledEquippedRef.current = next;
+        activeEquippedRef.current = next;
+        setLeveledEquipped(next);
       } else {
-        setEquipped((prev) => {
-          const rawNext = updater(prev);
-          // Never allow Seviyeli-only costumes on Classic character
-          const safeSuit = COSMETIC_BY_ID[rawNext.suit]?.leveledOnly
-            ? 'suit_none'
-            : rawNext.suit;
-          const next = { ...rawNext, suit: safeSuit };
-          equippedRef.current = next;
-          activeEquippedRef.current = next;
-          return next;
-        });
+        const rawNext = updater(equippedRef.current);
+        const safeSuit = COSMETIC_BY_ID[rawNext.suit]?.leveledOnly
+          ? 'suit_none'
+          : rawNext.suit;
+        const next = { ...rawNext, suit: safeSuit };
+        equippedRef.current = next;
+        activeEquippedRef.current = next;
+        setEquipped(next);
       }
     },
     []
@@ -1584,38 +1819,39 @@ export default function FlappyElephantGame() {
     const allIds = COSMETIC_CATALOG.filter((c) => !c.secretQuestOnly).map((c) => c.id);
     const allNameColorIds = NAME_COLOR_CATALOG.map((n) => n.id);
     const allProfileItemIds = PROFILE_ITEMS.map((p) => p.id);
-    setUnlockedIds((prev) => {
-      const next = Array.from(new Set([...prev, ...allIds])).sort();
-      unlockedIdsRef.current = next;
-      return next;
-    });
+
+    const nextUnlocked = Array.from(new Set([...unlockedIdsRef.current, ...allIds])).sort();
+    unlockedIdsRef.current = nextUnlocked;
+    setUnlockedIds(nextUnlocked);
+
     unlockedNameColorsRef.current = allNameColorIds;
     setUnlockedNameColors(allNameColorIds);
-    setUnlockedProfileIds((prev) => {
-      const next = Array.from(new Set([...prev, ...allProfileItemIds])).sort();
-      unlockedProfileIdsRef.current = next;
-      return next;
-    });
-    setPeanutBank((prev) => {
-      const next = Math.max(prev, 99999);
-      peanutBankRef.current = next;
-      return next;
-    });
-    setCrateInventory((prev) => {
-      const next: CrateInventoryState = {
-        standard: Math.min(9999, (prev.standard || 0) + 10),
-        epic: Math.min(9999, (prev.epic || 0) + 10),
-        mythic: Math.min(9999, (prev.mythic || 0) + 10),
-        outfit: Math.min(9999, (prev.outfit || 0) + 10),
-        leveled_outfit: Math.min(9999, (prev.leveled_outfit || 0) + 10),
-        special: Math.min(9999, (prev.special || 0) + 10),
-        toon_chaos: Math.min(9999, (prev.toon_chaos || 0) + 10),
-        toon_pet: Math.min(9999, (prev.toon_pet || 0) + 10),
-        toon_costume: Math.min(9999, (prev.toon_costume || 0) + 10),
-      };
-      crateInventoryRef.current = next;
-      return next;
-    });
+
+    const nextProfileIds = Array.from(
+      new Set([...unlockedProfileIdsRef.current, ...allProfileItemIds])
+    ).sort();
+    unlockedProfileIdsRef.current = nextProfileIds;
+    setUnlockedProfileIds(nextProfileIds);
+
+    const nextBank = Math.max(peanutBankRef.current, 99999);
+    peanutBankRef.current = nextBank;
+    setPeanutBank(nextBank);
+
+    const prevCrates = crateInventoryRef.current;
+    const nextCrates: CrateInventoryState = {
+      standard: Math.min(9999, (prevCrates.standard || 0) + 10),
+      epic: Math.min(9999, (prevCrates.epic || 0) + 10),
+      mythic: Math.min(9999, (prevCrates.mythic || 0) + 10),
+      outfit: Math.min(9999, (prevCrates.outfit || 0) + 10),
+      leveled_outfit: Math.min(9999, (prevCrates.leveled_outfit || 0) + 10),
+      special: Math.min(9999, (prevCrates.special || 0) + 10),
+      toon_chaos: Math.min(9999, (prevCrates.toon_chaos || 0) + 10),
+      toon_pet: Math.min(9999, (prevCrates.toon_pet || 0) + 10),
+      toon_costume: Math.min(9999, (prevCrates.toon_costume || 0) + 10),
+    };
+    crateInventoryRef.current = nextCrates;
+    setCrateInventory(nextCrates);
+
     const nextUpgrades: UpgradesState = {
       magnetLevel: 5,
       doublePeanutLevel: 5,
@@ -1633,23 +1869,26 @@ export default function FlappyElephantGame() {
     const allProfileItemIds = PROFILE_ITEMS.map((p) => p.id);
     const allAchievementIds = LEVELED_ACHIEVEMENTS.map((a) => a.id);
 
-    setUnlockedIds((prev) => {
-      const next = Array.from(new Set([...prev, ...allIds])).sort();
-      unlockedIdsRef.current = next;
-      return next;
-    });
+    const nextUnlocked = Array.from(new Set([...unlockedIdsRef.current, ...allIds])).sort();
+    unlockedIdsRef.current = nextUnlocked;
+    setUnlockedIds(nextUnlocked);
+
     unlockedNameColorsRef.current = allNameColorIds;
     setUnlockedNameColors(allNameColorIds);
-    setUnlockedProfileIds((prev) => {
-      const next = Array.from(new Set([...prev, ...allProfileItemIds])).sort();
-      unlockedProfileIdsRef.current = next;
-      return next;
-    });
-    setUnlockedAchievements((prev) => {
-      const next = Array.from(new Set([...prev, ...allAchievementIds])).slice(0, 120).sort();
-      unlockedAchievementsRef.current = next;
-      return next;
-    });
+
+    const nextProfileIds = Array.from(
+      new Set([...unlockedProfileIdsRef.current, ...allProfileItemIds])
+    ).sort();
+    unlockedProfileIdsRef.current = nextProfileIds;
+    setUnlockedProfileIds(nextProfileIds);
+
+    const nextAchievements = Array.from(
+      new Set([...unlockedAchievementsRef.current, ...allAchievementIds])
+    )
+      .slice(0, 120)
+      .sort();
+    unlockedAchievementsRef.current = nextAchievements;
+    setUnlockedAchievements(nextAchievements);
 
     const nextProg: Record<string, number> = {};
     const allQIds: string[] = [];
@@ -1661,26 +1900,25 @@ export default function FlappyElephantGame() {
     secretQuestsRef.current = nextSecret;
     setSecretQuests(nextSecret);
 
-    setPeanutBank((prev) => {
-      const next = Math.max(prev, 999999);
-      peanutBankRef.current = next;
-      return next;
-    });
-    setCrateInventory((prev) => {
-      const next: CrateInventoryState = {
-        standard: Math.min(9999, (prev.standard || 0) + 10),
-        epic: Math.min(9999, (prev.epic || 0) + 10),
-        mythic: Math.min(9999, (prev.mythic || 0) + 10),
-        outfit: Math.min(9999, (prev.outfit || 0) + 10),
-        leveled_outfit: Math.min(9999, (prev.leveled_outfit || 0) + 10),
-        special: Math.min(9999, (prev.special || 0) + 10),
-        toon_chaos: Math.min(9999, (prev.toon_chaos || 0) + 10),
-        toon_pet: Math.min(9999, (prev.toon_pet || 0) + 10),
-        toon_costume: Math.min(9999, (prev.toon_costume || 0) + 10),
-      };
-      crateInventoryRef.current = next;
-      return next;
-    });
+    const nextBank = Math.max(peanutBankRef.current, 999999);
+    peanutBankRef.current = nextBank;
+    setPeanutBank(nextBank);
+
+    const prevCrates = crateInventoryRef.current;
+    const nextCrates: CrateInventoryState = {
+      standard: Math.min(9999, (prevCrates.standard || 0) + 10),
+      epic: Math.min(9999, (prevCrates.epic || 0) + 10),
+      mythic: Math.min(9999, (prevCrates.mythic || 0) + 10),
+      outfit: Math.min(9999, (prevCrates.outfit || 0) + 10),
+      leveled_outfit: Math.min(9999, (prevCrates.leveled_outfit || 0) + 10),
+      special: Math.min(9999, (prevCrates.special || 0) + 10),
+      toon_chaos: Math.min(9999, (prevCrates.toon_chaos || 0) + 10),
+      toon_pet: Math.min(9999, (prevCrates.toon_pet || 0) + 10),
+      toon_costume: Math.min(9999, (prevCrates.toon_costume || 0) + 10),
+    };
+    crateInventoryRef.current = nextCrates;
+    setCrateInventory(nextCrates);
+
     const maxUpgrades: UpgradesState = {
       magnetLevel: 5,
       doublePeanutLevel: 5,
@@ -1688,21 +1926,21 @@ export default function FlappyElephantGame() {
     };
     upgradesRef.current = maxUpgrades;
     setUpgrades(maxUpgrades);
-    setBattlePass((prev) => {
-      const next = { ...prev, isPremium: true };
-      battlePassRef.current = next;
-      return next;
-    });
+
+    const nextBp = { ...battlePassRef.current, isPremium: true };
+    battlePassRef.current = nextBp;
+    setBattlePass(nextBp);
+
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playAchievementUnlock();
   }, []);
 
   const grantSecretTuxedo = useCallback(() => {
-    setUnlockedIds((prev) => {
-      const next = prev.includes('suit_tuxedo') ? prev : [...prev, 'suit_tuxedo'];
-      unlockedIdsRef.current = next;
-      return next;
-    });
+    const next = unlockedIdsRef.current.includes('suit_tuxedo')
+      ? unlockedIdsRef.current
+      : [...unlockedIdsRef.current, 'suit_tuxedo'];
+    unlockedIdsRef.current = next;
+    setUnlockedIds(next);
     setActiveEquipped((prev) => ({ ...prev, suit: 'suit_tuxedo' }));
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
@@ -1711,11 +1949,9 @@ export default function FlappyElephantGame() {
   const grantSpecialCollection = useCallback(() => {
     const specialItems = COSMETIC_CATALOG.filter((c) => c.isSpecial);
     const specialIds = specialItems.map((c) => c.id);
-    setUnlockedIds((prev) => {
-      const next = Array.from(new Set([...prev, ...specialIds])).sort();
-      unlockedIdsRef.current = next;
-      return next;
-    });
+    const nextUnlocked = Array.from(new Set([...unlockedIdsRef.current, ...specialIds])).sort();
+    unlockedIdsRef.current = nextUnlocked;
+    setUnlockedIds(nextUnlocked);
     setActiveEquipped((prev) => {
       const next = { ...prev };
       for (const item of specialItems) {
@@ -1730,11 +1966,9 @@ export default function FlappyElephantGame() {
   const grantBlackCollection = useCallback(() => {
     const blackItems = COSMETIC_CATALOG.filter((c) => c.isBlackCollection);
     const blackIds = blackItems.map((c) => c.id);
-    setUnlockedIds((prev) => {
-      const next = Array.from(new Set([...prev, ...blackIds])).sort();
-      unlockedIdsRef.current = next;
-      return next;
-    });
+    const nextUnlocked = Array.from(new Set([...unlockedIdsRef.current, ...blackIds])).sort();
+    unlockedIdsRef.current = nextUnlocked;
+    setUnlockedIds(nextUnlocked);
     setActiveEquipped((prev) => {
       const next = { ...prev };
       for (const item of blackItems) {
@@ -1750,49 +1984,54 @@ export default function FlappyElephantGame() {
     const suitIds = COSMETIC_CATALOG.filter(
       (c) => c.category === 'suit' && !c.leveledOnly
     ).map((c) => c.id);
-    setUnlockedIds((prev) => {
-      const next = Array.from(new Set([...prev, ...suitIds]));
-      unlockedIdsRef.current = next;
-      return next;
-    });
+    const next = Array.from(new Set([...unlockedIdsRef.current, ...suitIds]));
+    unlockedIdsRef.current = next;
+    setUnlockedIds(next);
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
   }, []);
 
   const grantAllLeveledSuits = useCallback(() => {
     const suitIds = COSMETIC_CATALOG.filter((c) => c.leveledOnly).map((c) => c.id);
-    setUnlockedIds((prev) => {
-      const next = Array.from(new Set([...prev, ...suitIds]));
-      unlockedIdsRef.current = next;
-      return next;
-    });
+    const next = Array.from(new Set([...unlockedIdsRef.current, ...suitIds]));
+    unlockedIdsRef.current = next;
+    setUnlockedIds(next);
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
   }, []);
 
   const grantOutfitCrates = useCallback((amount: number) => {
-    setCrateInventory((prev) => ({
+    const prev = crateInventoryRef.current;
+    const next = {
       ...prev,
       outfit: Math.min(9999, (prev.outfit || 0) + amount),
-    }));
+    };
+    crateInventoryRef.current = next;
+    setCrateInventory(next);
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
   }, []);
 
   const grantLeveledSuitCrates = useCallback((amount: number) => {
-    setCrateInventory((prev) => ({
+    const prev = crateInventoryRef.current;
+    const next = {
       ...prev,
       leveled_outfit: Math.min(9999, (prev.leveled_outfit || 0) + amount),
-    }));
+    };
+    crateInventoryRef.current = next;
+    setCrateInventory(next);
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
   }, []);
 
   const grantSpecialCrates = useCallback((amount: number) => {
-    setCrateInventory((prev) => ({
+    const prev = crateInventoryRef.current;
+    const next = {
       ...prev,
       special: Math.min(9999, (prev.special || 0) + amount),
-    }));
+    };
+    crateInventoryRef.current = next;
+    setCrateInventory(next);
     profileUpdatedAtMsRef.current = Date.now();
     soundEngine.playCrateUnlock();
   }, []);
@@ -1962,6 +2201,8 @@ export default function FlappyElephantGame() {
       setCloudHydratedUid(nextUser.uid);
 
       if (needsImmediateCloudPush) {
+        lastCloudWriteStartedAtRef.current = Date.now();
+        activeCloudWriteCountRef.current += 1;
         setCloudSyncStatus('syncing');
         saveCloudUserProgress(nextUser.uid, buildCloudProgressPayload(mergedScores))
           .then(() => {
@@ -1969,15 +2210,20 @@ export default function FlappyElephantGame() {
               markProfileDirtyUid(null);
             }
             const now = Date.now();
-            setLastSyncedCloudUpdatedAtMs(nextUser.uid, now);
+            const serverAwareTs = Math.max(now + serverOffsetMsRef.current + 3000, now + 3000);
+            setLastSyncedCloudUpdatedAtMs(nextUser.uid, serverAwareTs);
             setLastCloudSyncedAtMs(now);
+            setLastLocalSavedAtMs(now);
             setCloudSyncStatus('synced');
             setCloudSyncErrorMsg(null);
           })
           .catch(() => {
             markProfileDirtyUid(nextUser.uid);
             setCloudSyncStatus('error');
-            setCloudSyncErrorMsg('Bulut eşitleme bekletildi — Ayarlar > Şimdi Eşitle dene.');
+            setCloudSyncErrorMsg('Bulut eşitleme bekletildi — Ayarlar > Şimdi Kaydet dene.');
+          })
+          .finally(() => {
+            activeCloudWriteCountRef.current = Math.max(0, activeCloudWriteCountRef.current - 1);
           });
       }
 
@@ -2585,10 +2831,16 @@ export default function FlappyElephantGame() {
       se_bp_prem_6: ['#22D3EE', '#EC4899', '#A855F7'],
       se_bp_prem_19: ['#F97316', '#FACC15', '#EF4444'],
       se_bp_prem_35: ['#F43F5E', '#FDE047', '#38BDF8', '#A855F7'],
+      se_league_platinum: ['#2DD4BF', '#99F6E4', '#E0F2FE'],
+      se_trophy_royal: ['#FACC15', '#FDE047', '#FB923C', '#FFFFFF'],
     };
     const colors = paletteMap[effectId] || ['#FACC15', '#FFFFFF'];
     const count =
-      effectId === 'se_bp_prem_35' ? 14 : effectId.startsWith('se_bp_prem') ? 10 : 6;
+      effectId === 'se_bp_prem_35' || effectId === 'se_trophy_royal'
+        ? 14
+        : effectId.startsWith('se_bp_prem') || effectId === 'se_league_platinum'
+          ? 10
+          : 6;
     for (let i = 0; i < count; i++) {
       const ang = (Math.PI * 2 * i) / count + Math.random() * 0.2;
       const spd = 60 + Math.random() * 110;
@@ -2597,7 +2849,7 @@ export default function FlappyElephantGame() {
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 20,
-        size: effectId === 'se_bp_prem_35' ? 5 : 3.5,
+        size: effectId === 'se_bp_prem_35' || effectId === 'se_trophy_royal' ? 5 : 3.5,
         life: 0.48,
         maxLife: 0.48,
         color: colors[i % colors.length],
@@ -2618,9 +2870,9 @@ export default function FlappyElephantGame() {
     (x: number, y: number, overrideId?: string, driftSpeedOverride?: number) => {
       const entryId = overrideId || profileCustomizationRef.current.entryAnimId || 'ea_none';
       const duration =
-        entryId === 'ea_bp_prem_47'
+        entryId === 'ea_bp_prem_47' || entryId === 'ea_trophy_legend'
           ? 1.42
-          : entryId === 'ea_bp_prem_30' || entryId === 'ea_plasma_thunder'
+          : entryId === 'ea_bp_prem_30' || entryId === 'ea_plasma_thunder' || entryId === 'ea_league_diamond'
             ? 1.24
             : entryId === 'ea_none'
               ? 0.62
@@ -2663,12 +2915,16 @@ export default function FlappyElephantGame() {
               ? ['#38BDF8', '#E0F2FE', '#FDE047']
               : entryId === 'ea_cloud_burst'
                 ? ['#FACC15', '#34D399', '#FEF9C3']
-                : ['#F43F5E', '#38BDF8', '#FACC15', '#A855F7'];
+                : entryId === 'ea_league_diamond'
+                  ? ['#38BDF8', '#818CF8', '#E0F2FE', '#FFFFFF']
+                  : entryId === 'ea_trophy_legend'
+                    ? ['#FACC15', '#F43F5E', '#A855F7', '#FEF08A']
+                    : ['#F43F5E', '#38BDF8', '#FACC15', '#A855F7'];
 
       const count =
-        entryId === 'ea_bp_prem_47'
+        entryId === 'ea_bp_prem_47' || entryId === 'ea_trophy_legend'
           ? 28
-          : entryId === 'ea_bp_prem_30'
+          : entryId === 'ea_bp_prem_30' || entryId === 'ea_league_diamond'
             ? 24
             : 20;
 
@@ -2680,7 +2936,7 @@ export default function FlappyElephantGame() {
             ? 'binary'
             : (entryId === 'ea_plasma_thunder' || entryId === 'ea_bp_prem_30') && i % 5 === 0
               ? 'lightning_bolt'
-              : entryId === 'ea_bp_prem_47' && i % 5 === 0
+              : (entryId === 'ea_bp_prem_47' || entryId === 'ea_trophy_legend') && i % 5 === 0
                 ? 'golden_ring'
                 : undefined;
         particlesRef.current.push({
@@ -2703,6 +2959,8 @@ export default function FlappyElephantGame() {
         ea_bp_prem_15: 'SİBER IŞINLANMA!',
         ea_plasma_thunder: 'ŞİMŞEK ÇAKIŞI!',
         ea_cloud_burst: 'FISTIK FIRTINASI!',
+        ea_league_diamond: 'ELMAS PRİZMA GİRİŞİ!',
+        ea_trophy_legend: 'ŞAMPİYON KUPA ÇIKIŞI!',
       };
       if (labelMap[entryId]) {
         floatingTextsRef.current.push({
@@ -2726,8 +2984,10 @@ export default function FlappyElephantGame() {
       const colors =
         winId === 'wa_bp_prem_39'
           ? ['#F43F5E', '#22D3EE', '#FDE047', '#A855F7', '#34D399']
-          : ['#FACC15', '#EC4899', '#FDE047', '#FFFFFF'];
-      const extraCount = winId === 'wa_bp_prem_39' ? 32 : 22;
+          : winId === 'wa_league_legend'
+            ? ['#F43F5E', '#FDE047', '#FB7185', '#FFFFFF']
+            : ['#FACC15', '#EC4899', '#FDE047', '#FFFFFF'];
+      const extraCount = winId === 'wa_bp_prem_39' || winId === 'wa_league_legend' ? 32 : 22;
       for (let i = 0; i < extraCount; i++) {
         const ang = (Math.PI * 2 * i) / extraCount + Math.random() * 0.2;
         const spd = 120 + Math.random() * 200;
@@ -2746,7 +3006,12 @@ export default function FlappyElephantGame() {
       floatingTextsRef.current.push({
         x: WORLD_WIDTH * 0.5,
         y: 88,
-        text: winId === 'wa_bp_prem_39' ? 'SÜPERNOVA ZAFERİ!' : 'ALTIN KONFETİ ŞÖLENİ!',
+        text:
+          winId === 'wa_bp_prem_39'
+            ? 'SÜPERNOVA ZAFERİ!'
+            : winId === 'wa_league_legend'
+              ? 'EFSANE ŞAMPİYON ZAFERİ!'
+              : 'ALTIN KONFETİ ŞÖLENİ!',
         color: colors[0],
         life: 1.35,
         maxLife: 1.35,
@@ -3300,6 +3565,397 @@ export default function FlappyElephantGame() {
     []
   );
 
+  const grantLeagueRewardItem = useCallback((reward: LeagueRewardGrant) => {
+    if (reward.type === 'peanuts' && reward.amount) {
+      setPeanutBank((prev) => {
+        const next = prev + reward.amount!;
+        peanutBankRef.current = next;
+        return next;
+      });
+    } else if (reward.type === 'crate' && reward.crateTier) {
+      const tier = reward.crateTier;
+      const qty = reward.amount || 1;
+      setCrateInventory((prev) => {
+        const next = {
+          ...prev,
+          [tier]: Math.min(9999, (prev[tier] || 0) + qty),
+        };
+        crateInventoryRef.current = next;
+        return next;
+      });
+    } else if (reward.type === 'cosmetic' && reward.itemId) {
+      const id = reward.itemId;
+      setUnlockedIds((prev) => {
+        const next = prev.includes(id) ? prev : [...prev, id].sort();
+        unlockedIdsRef.current = next;
+        return next;
+      });
+    } else if (reward.type === 'profile_item' && reward.itemId && PROFILE_ITEM_BY_ID[reward.itemId]) {
+      const id = reward.itemId;
+      setUnlockedProfileIds((prev) => {
+        const next = prev.includes(id) ? prev : [...prev, id].sort();
+        unlockedProfileIdsRef.current = next;
+        return next;
+      });
+    } else if (reward.type === 'name_color' && reward.itemId) {
+      const id = reward.itemId;
+      setUnlockedNameColors((prev) => {
+        const next = prev.includes(id) ? prev : [...prev, id].sort();
+        unlockedNameColorsRef.current = next;
+        return next;
+      });
+    }
+  }, []);
+
+  const handleClaimLeagueTier = useCallback(
+    (tierId: LeagueTierId) => {
+      const tierDef = LEAGUE_TIER_BY_ID[tierId];
+      if (!tierDef) return;
+      const cur = seasonLeagueRef.current;
+      const highestOrder = LEAGUE_TIER_BY_ID[cur.highestLeagueReached]?.order ?? 0;
+      if (tierDef.order > highestOrder || cur.claimedTiers.includes(tierId)) return;
+
+      for (const r of tierDef.rewards) {
+        grantLeagueRewardItem(r);
+      }
+      setSeasonLeague((prev) => {
+        const next: SeasonLeagueState = {
+          ...prev,
+          claimedTiers: Array.from(new Set([...prev.claimedTiers, tierId])),
+        };
+        seasonLeagueRef.current = next;
+        return next;
+      });
+      soundEngine.playAchievementUnlock();
+      showBanner(`${tierDef.name} Ödülleri Alındı!`, 3000);
+    },
+    [grantLeagueRewardItem, showBanner]
+  );
+
+  const handleClaimAllLeagueTiers = useCallback(() => {
+    const cur = seasonLeagueRef.current;
+    const highestOrder = LEAGUE_TIER_BY_ID[cur.highestLeagueReached]?.order ?? 0;
+    const claimedSet = new Set(cur.claimedTiers);
+    let count = 0;
+
+    for (const tier of LEAGUE_TIERS) {
+      if (tier.order <= highestOrder && !claimedSet.has(tier.id)) {
+        claimedSet.add(tier.id);
+        for (const r of tier.rewards) {
+          grantLeagueRewardItem(r);
+        }
+        count += 1;
+      }
+    }
+    if (count === 0) return;
+
+    setSeasonLeague((prev) => {
+      const next: SeasonLeagueState = {
+        ...prev,
+        claimedTiers: Array.from(claimedSet),
+      };
+      seasonLeagueRef.current = next;
+      return next;
+    });
+    soundEngine.playAchievementUnlock();
+    showBanner(`${count} Sezon Ligi Ödül Paketi Alındı!`, 3200);
+  }, [grantLeagueRewardItem, showBanner]);
+
+  const handleClaimStreakMilestone = useCallback(
+    (targetStreak: number) => {
+      const m = STREAK_MILESTONES.find((item) => item.targetStreak === targetStreak);
+      if (!m) return;
+      const cur = winStreakRef.current;
+      if (cur.bestStreak < targetStreak || cur.claimedMilestones.includes(targetStreak)) return;
+
+      if (m.peanuts > 0) {
+        setPeanutBank((prev) => {
+          const next = prev + m.peanuts;
+          peanutBankRef.current = next;
+          return next;
+        });
+      }
+      if (m.crateTier) {
+        const tier = m.crateTier;
+        const qty = m.crateCount || 1;
+        setCrateInventory((prev) => {
+          const next = { ...prev, [tier]: Math.min(9999, (prev[tier] || 0) + qty) };
+          crateInventoryRef.current = next;
+          return next;
+        });
+      }
+      if (m.cosmeticId) {
+        const cid = m.cosmeticId;
+        setUnlockedIds((prev) => {
+          const next = prev.includes(cid) ? prev : [...prev, cid].sort();
+          unlockedIdsRef.current = next;
+          return next;
+        });
+      }
+      if (m.profileItemId && PROFILE_ITEM_BY_ID[m.profileItemId]) {
+        const pid = m.profileItemId;
+        setUnlockedProfileIds((prev) => {
+          const next = prev.includes(pid) ? prev : [...prev, pid].sort();
+          unlockedProfileIdsRef.current = next;
+          return next;
+        });
+      }
+
+      setWinStreak((prev) => {
+        const next: WinStreakState = {
+          ...prev,
+          claimedMilestones: Array.from(new Set([...prev.claimedMilestones, targetStreak])).sort(
+            (a, b) => a - b
+          ),
+        };
+        winStreakRef.current = next;
+        return next;
+      });
+      soundEngine.playAchievementUnlock();
+      showBanner(`${m.targetStreak} Seri Rekor Ödülü: ${m.label}!`, 3000);
+    },
+    [showBanner]
+  );
+
+  const handleClaimAllStreakMilestones = useCallback(() => {
+    const cur = winStreakRef.current;
+    const claimedSet = new Set(cur.claimedMilestones);
+    let count = 0;
+
+    let totalPeanuts = 0;
+    const crateAdds: Partial<CrateInventoryState> = {};
+    const cosmeticAdds: string[] = [];
+    const profileAdds: string[] = [];
+
+    for (const m of STREAK_MILESTONES) {
+      if (cur.bestStreak >= m.targetStreak && !claimedSet.has(m.targetStreak)) {
+        claimedSet.add(m.targetStreak);
+        totalPeanuts += m.peanuts;
+        if (m.crateTier) {
+          crateAdds[m.crateTier] = (crateAdds[m.crateTier] || 0) + (m.crateCount || 1);
+        }
+        if (m.cosmeticId) cosmeticAdds.push(m.cosmeticId);
+        if (m.profileItemId && PROFILE_ITEM_BY_ID[m.profileItemId]) {
+          profileAdds.push(m.profileItemId);
+        }
+        count += 1;
+      }
+    }
+    if (count === 0) return;
+
+    if (totalPeanuts > 0) {
+      setPeanutBank((prev) => {
+        const next = prev + totalPeanuts;
+        peanutBankRef.current = next;
+        return next;
+      });
+    }
+    if (Object.keys(crateAdds).length > 0) {
+      setCrateInventory((prev) => {
+        const next = { ...prev };
+        (Object.entries(crateAdds) as [CrateTier, number][]).forEach(([tier, qty]) => {
+          next[tier] = Math.min(9999, (next[tier] || 0) + qty);
+        });
+        crateInventoryRef.current = next;
+        return next;
+      });
+    }
+    if (cosmeticAdds.length > 0) {
+      setUnlockedIds((prev) => {
+        const next = Array.from(new Set([...prev, ...cosmeticAdds])).sort();
+        unlockedIdsRef.current = next;
+        return next;
+      });
+    }
+    if (profileAdds.length > 0) {
+      setUnlockedProfileIds((prev) => {
+        const next = Array.from(new Set([...prev, ...profileAdds])).sort();
+        unlockedProfileIdsRef.current = next;
+        return next;
+      });
+    }
+    setWinStreak((prev) => {
+      const next: WinStreakState = {
+        ...prev,
+        claimedMilestones: Array.from(claimedSet).sort((a, b) => a - b),
+      };
+      winStreakRef.current = next;
+      return next;
+    });
+    soundEngine.playAchievementUnlock();
+    showBanner(`${count} Seri Rekor Ödülü Toplandı!`, 3200);
+  }, [showBanner]);
+
+  const grantTrophyNodeReward = useCallback(
+    (nodeNum: number) => {
+      const node = TROPHY_ROAD_NODE_BY_ID[nodeNum];
+      if (!node) return;
+      if (node.kind === 'peanuts' && node.amount) {
+        setPeanutBank((prev) => {
+          const next = prev + node.amount!;
+          peanutBankRef.current = next;
+          return next;
+        });
+      } else if (node.kind === 'crate' && node.crateTier) {
+        const tier = node.crateTier;
+        const qty = node.amount || 1;
+        setCrateInventory((prev) => {
+          const next = { ...prev, [tier]: Math.min(9999, (prev[tier] || 0) + qty) };
+          crateInventoryRef.current = next;
+          return next;
+        });
+      } else if (node.kind === 'shield' && node.amount) {
+        setUpgrades((prev) => {
+          const next = {
+            ...prev,
+            shieldCount: Math.min(99, (prev.shieldCount || 0) + node.amount!),
+          };
+          upgradesRef.current = next;
+          return next;
+        });
+      } else if (node.kind === 'player_xp' && node.amount) {
+        grantPlayerXp(node.amount);
+      } else if (node.kind === 'cosmetic' && node.itemId) {
+        const id = node.itemId;
+        setUnlockedIds((prev) => {
+          const next = prev.includes(id) ? prev : [...prev, id].sort();
+          unlockedIdsRef.current = next;
+          return next;
+        });
+      } else if (node.kind === 'profile_item' && node.itemId && PROFILE_ITEM_BY_ID[node.itemId]) {
+        const id = node.itemId;
+        setUnlockedProfileIds((prev) => {
+          const next = prev.includes(id) ? prev : [...prev, id].sort();
+          unlockedProfileIdsRef.current = next;
+          return next;
+        });
+      } else if (node.kind === 'name_color' && node.itemId) {
+        const id = node.itemId;
+        setUnlockedNameColors((prev) => {
+          const next = prev.includes(id) ? prev : [...prev, id].sort();
+          unlockedNameColorsRef.current = next;
+          return next;
+        });
+      }
+    },
+    [grantPlayerXp]
+  );
+
+  const handleClaimTrophyNode = useCallback(
+    (nodeNumber: number) => {
+      const node = TROPHY_ROAD_NODE_BY_ID[nodeNumber];
+      if (!node) return;
+      const cur = trophyRoadRef.current;
+      if (cur.trophies < node.requiredTrophies || cur.claimedNodes.includes(nodeNumber)) return;
+
+      grantTrophyNodeReward(nodeNumber);
+      setTrophyRoad((prev) => {
+        const next: TrophyRoadState = {
+          ...prev,
+          claimedNodes: Array.from(new Set([...prev.claimedNodes, nodeNumber])).sort(
+            (a, b) => a - b
+          ),
+        };
+        trophyRoadRef.current = next;
+        return next;
+      });
+      soundEngine.playCrateUnlock();
+      showBanner(`Kupa Yolu #${nodeNumber} Alındı: ${node.label}!`, 2800);
+    },
+    [grantTrophyNodeReward, showBanner]
+  );
+
+  const handleClaimAllTrophyNodes = useCallback(() => {
+    const cur = trophyRoadRef.current;
+    const claimedSet = new Set(cur.claimedNodes);
+    let count = 0;
+
+    let totalPeanuts = 0;
+    let totalXp = 0;
+    let totalShields = 0;
+    const crateAdds: Partial<CrateInventoryState> = {};
+    const cosmeticAdds: string[] = [];
+    const profileAdds: string[] = [];
+    const colorAdds: string[] = [];
+
+    for (const node of TROPHY_ROAD_NODES) {
+      if (cur.trophies >= node.requiredTrophies && !claimedSet.has(node.node)) {
+        claimedSet.add(node.node);
+        count += 1;
+        if (node.kind === 'peanuts' && node.amount) totalPeanuts += node.amount;
+        else if (node.kind === 'player_xp' && node.amount) totalXp += node.amount;
+        else if (node.kind === 'shield' && node.amount) totalShields += node.amount;
+        else if (node.kind === 'crate' && node.crateTier) {
+          crateAdds[node.crateTier] = (crateAdds[node.crateTier] || 0) + (node.amount || 1);
+        } else if (node.kind === 'cosmetic' && node.itemId) cosmeticAdds.push(node.itemId);
+        else if (node.kind === 'profile_item' && node.itemId && PROFILE_ITEM_BY_ID[node.itemId]) {
+          profileAdds.push(node.itemId);
+        } else if (node.kind === 'name_color' && node.itemId) colorAdds.push(node.itemId);
+      }
+    }
+    if (count === 0) return;
+
+    if (totalPeanuts > 0) {
+      setPeanutBank((prev) => {
+        const next = prev + totalPeanuts;
+        peanutBankRef.current = next;
+        return next;
+      });
+    }
+    if (totalXp > 0) {
+      grantPlayerXp(totalXp);
+    }
+    if (totalShields > 0) {
+      setUpgrades((prev) => {
+        const next = { ...prev, shieldCount: Math.min(99, (prev.shieldCount || 0) + totalShields) };
+        upgradesRef.current = next;
+        return next;
+      });
+    }
+    if (Object.keys(crateAdds).length > 0) {
+      setCrateInventory((prev) => {
+        const next = { ...prev };
+        (Object.entries(crateAdds) as [CrateTier, number][]).forEach(([tier, qty]) => {
+          next[tier] = Math.min(9999, (next[tier] || 0) + qty);
+        });
+        crateInventoryRef.current = next;
+        return next;
+      });
+    }
+    if (cosmeticAdds.length > 0) {
+      setUnlockedIds((prev) => {
+        const next = Array.from(new Set([...prev, ...cosmeticAdds])).sort();
+        unlockedIdsRef.current = next;
+        return next;
+      });
+    }
+    if (profileAdds.length > 0) {
+      setUnlockedProfileIds((prev) => {
+        const next = Array.from(new Set([...prev, ...profileAdds])).sort();
+        unlockedProfileIdsRef.current = next;
+        return next;
+      });
+    }
+    if (colorAdds.length > 0) {
+      setUnlockedNameColors((prev) => {
+        const next = Array.from(new Set([...prev, ...colorAdds])).sort();
+        unlockedNameColorsRef.current = next;
+        return next;
+      });
+    }
+
+    setTrophyRoad((prev) => {
+      const next: TrophyRoadState = {
+        ...prev,
+        claimedNodes: Array.from(claimedSet).sort((a, b) => a - b),
+      };
+      trophyRoadRef.current = next;
+      return next;
+    });
+    soundEngine.playAchievementUnlock();
+    showBanner(`${count} Kupa Yolu Ödülü Toplandı!`, 3200);
+  }, [grantPlayerXp, showBanner]);
+
   const handleEquipProfileItem = useCallback((category: ProfileItemCategory, itemId: string) => {
     const keyMap: Record<ProfileItemCategory, keyof ProfileCustomizationState> = {
       profile_frame: 'frameId',
@@ -3533,6 +4189,7 @@ export default function FlappyElephantGame() {
     setPeanutsCollected(0);
     setRunDrops([]);
     setDropBanner(null);
+    setRunCompetitiveSummary(null);
     setIsNewRecord(false);
   }, []);
 
@@ -3578,6 +4235,7 @@ export default function FlappyElephantGame() {
       setIsLeaderboardOpen(false);
       setIsAchievementsOpen(false);
       setIsBattlePassOpen(false);
+      setIsCompetitiveOpen(false);
       setProfileModalMode(null);
       resetWorld();
       spawnEntryEffect(elephantRef.current.x, elephantRef.current.y);
@@ -3587,6 +4245,78 @@ export default function FlappyElephantGame() {
       flap();
     },
     [flap, resetWorld, spawnEntryEffect]
+  );
+
+  const recordCompetitiveRunResult = useCallback(
+    (
+      scoreVal: number,
+      didWin: boolean,
+      diff: Difficulty,
+      mode: GameMode,
+      leveledLvl = 1
+    ) => {
+      const safeScore = Math.max(0, Math.min(10000, Math.floor(scoreVal || 0)));
+      const nowMs = Date.now() + serverOffsetMsRef.current;
+
+      const streakRes = applyRunToWinStreak(winStreakRef.current, didWin, nowMs);
+      winStreakRef.current = streakRes.nextState;
+      setWinStreak(streakRes.nextState);
+
+      const baseLeague = rolloverSeasonLeagueState(
+        seasonLeagueRef.current,
+        serverSeasonRef.current.seasonNumber,
+        nowMs
+      );
+      const lpRes = calculateRunLeaguePointsDelta({
+        currentPoints: baseLeague.leaguePoints,
+        score: safeScore,
+        difficulty: diff,
+        gameMode: mode,
+        didWin,
+        currentStreak: streakRes.previousStreak,
+        leveledLevel: leveledLvl,
+      });
+      const nextTier = getLeagueTierForPoints(lpRes.nextPoints);
+      const nextLeagueState: SeasonLeagueState = {
+        ...baseLeague,
+        leaguePoints: lpRes.nextPoints,
+        highestLeagueReached: getHigherLeagueTier(baseLeague.highestLeagueReached, nextTier.id),
+        peakPoints: Math.max(baseLeague.peakPoints, lpRes.nextPoints),
+        matchesPlayed: baseLeague.matchesPlayed + 1,
+      };
+      seasonLeagueRef.current = nextLeagueState;
+      setSeasonLeague(nextLeagueState);
+
+      const trophiesEarned = calculateTrophiesFromRunScore(safeScore);
+      const nextTrophies = Math.min(99999999, trophyRoadRef.current.trophies + trophiesEarned);
+      const nextTrophyState: TrophyRoadState = {
+        ...trophyRoadRef.current,
+        trophies: nextTrophies,
+        highestRunScore: Math.max(trophyRoadRef.current.highestRunScore, safeScore),
+      };
+      trophyRoadRef.current = nextTrophyState;
+      setTrophyRoad(nextTrophyState);
+
+      setRunCompetitiveSummary({
+        didWin,
+        lpDelta: lpRes.delta,
+        newPoints: lpRes.nextPoints,
+        tierName: nextTier.shortName,
+        tierColor: nextTier.color,
+        promotedToName: lpRes.promotedTo ? lpRes.promotedTo.name : null,
+        demotedToName: lpRes.demotedTo ? lpRes.demotedTo.name : null,
+        prevStreak: streakRes.previousStreak,
+        nextStreak: streakRes.nextState.currentStreak,
+        brokeStreak: streakRes.brokeStreak,
+        trophiesEarned,
+        totalTrophies: nextTrophies,
+      });
+
+      if (lpRes.promotedTo) {
+        showBanner(`LİG YÜKSELDİN: ${lpRes.promotedTo.name}! Ödüllerini Sezon Ligi'nden al!`, 3800);
+      }
+    },
+    [showBanner]
   );
 
   const triggerLevelComplete = useCallback((soundAlreadyPlayed = false) => {
@@ -3684,6 +4414,7 @@ export default function FlappyElephantGame() {
 
     advanceDailyQuests('run_end');
     advanceBattlePassQuests('level_complete');
+    recordCompetitiveRunResult(scoreRef.current, true, diff, 'leveled', activeLevel);
     gameOverTimestampRef.current = performance.now();
     gameStateRef.current = 'LEVEL_COMPLETE';
     setGameState('LEVEL_COMPLETE');
@@ -3695,6 +4426,7 @@ export default function FlappyElephantGame() {
     checkAndUnlockSecretAchievements,
     grantBattlePassXp,
     grantPlayerXp,
+    recordCompetitiveRunResult,
     spawnCrateParticles,
     spawnWinEffect,
   ]);
@@ -3806,6 +4538,17 @@ export default function FlappyElephantGame() {
       grantBattlePassXp(25);
     }
     advanceBattlePassQuests('run_end');
+    if (isPlausible) {
+      const didWin =
+        gameModeRef.current === 'classic' && currentScore >= STREAK_CLASSIC_MIN_SCORE;
+      recordCompetitiveRunResult(
+        currentScore,
+        didWin,
+        diff,
+        gameModeRef.current,
+        selectedLevelRef.current
+      );
+    }
 
     gameOverTimestampRef.current = performance.now();
     gameStateRef.current = 'GAME_OVER';
@@ -3818,6 +4561,7 @@ export default function FlappyElephantGame() {
     checkAndUnlockSecretAchievements,
     grantBattlePassXp,
     grantPlayerXp,
+    recordCompetitiveRunResult,
     spawnCrashParticles,
     spawnWinEffect,
   ]);
@@ -3882,6 +4626,7 @@ export default function FlappyElephantGame() {
       isCreatorPanelOpen ||
       isSecretVaultOpen ||
       isDailyLoginOpen ||
+      isCompetitiveOpen ||
       isAuthModalOpen ||
       Boolean(rareExplosionItem)
     ) {
@@ -3898,6 +4643,7 @@ export default function FlappyElephantGame() {
     isAchievementsOpen,
     isAuthModalOpen,
     isBattlePassOpen,
+    isCompetitiveOpen,
     isCreatorPanelOpen,
     isDailyLoginOpen,
     isDailyQuestsOpen,
@@ -4712,6 +5458,7 @@ export default function FlappyElephantGame() {
       isAchievementsOpen ||
       isIslandsMapOpen ||
       isCreatorPanelOpen ||
+      isCompetitiveOpen ||
       isAuthModalOpen ||
       Boolean(rareExplosionItem);
     if (anyModalOpen && document.fullscreenElement) {
@@ -4720,6 +5467,7 @@ export default function FlappyElephantGame() {
   }, [
     isAchievementsOpen,
     isAuthModalOpen,
+    isCompetitiveOpen,
     isCreatorPanelOpen,
     isDailyQuestsOpen,
     isGuestNameModalOpen,
@@ -4772,6 +5520,12 @@ export default function FlappyElephantGame() {
     friendsRef.current = clean.friends;
     secretQuestsRef.current = createEmptySecretQuestState();
     dailyLoginRef.current = createDefaultDailyLoginState();
+    seasonLeagueRef.current = {
+      ...clean.seasonLeague,
+      seasonNumber: serverSeasonRef.current.seasonNumber,
+    };
+    winStreakRef.current = createInitialWinStreakState();
+    trophyRoadRef.current = createInitialTrophyRoadState();
     const emptyDaily = createEmptyDailyQuestsState(getTodayDateKey());
     dailyQuestsStateRef.current = emptyDaily;
     highScoresRef.current = { easy: 0, classic: 0, turbo: 0 };
@@ -4810,6 +5564,10 @@ export default function FlappyElephantGame() {
     setFriends(clean.friends);
     setSecretQuests(secretQuestsRef.current);
     setDailyLogin(dailyLoginRef.current);
+    setSeasonLeague(seasonLeagueRef.current);
+    setWinStreak(winStreakRef.current);
+    setTrophyRoad(trophyRoadRef.current);
+    setRunCompetitiveSummary(null);
     setSavedCharacters([]);
     setHighScores({ easy: 0, classic: 0, turbo: 0 });
     setDailyQuestsState(emptyDaily);
@@ -5997,6 +6755,23 @@ export default function FlappyElephantGame() {
     return SECRET_VAULT_COSMETICS.filter((c) => unlockedSet.has(c.id)).length;
   }, [unlockedIds]);
 
+  const leagueProgress = useMemo(
+    () => getLeagueProgressDetails(seasonLeague.leaguePoints),
+    [seasonLeague.leaguePoints]
+  );
+  const leagueClaimableCount = useMemo(() => {
+    const highestOrder = LEAGUE_TIER_BY_ID[seasonLeague.highestLeagueReached]?.order ?? 0;
+    const claimed = new Set(seasonLeague.claimedTiers);
+    return LEAGUE_TIERS.filter((t) => t.order <= highestOrder && !claimed.has(t.id)).length;
+  }, [seasonLeague]);
+  const streakClaimableCount = useMemo(() => {
+    const claimed = new Set(winStreak.claimedMilestones);
+    return STREAK_MILESTONES.filter(
+      (m) => winStreak.bestStreak >= m.targetStreak && !claimed.has(m.targetStreak)
+    ).length;
+  }, [winStreak]);
+  const trophySummary = useMemo(() => getTrophyRoadSummary(trophyRoad), [trophyRoad]);
+
   const anyModalOpen =
     isShopOpen ||
     isSellOpen ||
@@ -6012,6 +6787,7 @@ export default function FlappyElephantGame() {
     isCreatorPanelOpen ||
     isSecretVaultOpen ||
     isDailyLoginOpen ||
+    isCompetitiveOpen ||
     isAuthModalOpen;
   const isCustomizing = gameState === 'TITLE_MENU' && !isFullscreen && (isShopOpen || isSellOpen);
   const showTopHeader = !isFullscreen && gameState === 'TITLE_MENU' && !isCustomizing;
@@ -6172,6 +6948,14 @@ export default function FlappyElephantGame() {
                     : 'flex-1 min-h-0 flex flex-col bg-slate-950 select-none touch-manipulation overflow-hidden'
             }
           >
+            {/* Persistent Top-Left Win Streak Badge during Active Gameplay */}
+            {gameState === 'PLAYING' && (
+              <div className="pointer-events-none absolute top-2.5 left-2.5 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/95 border border-orange-400/70 text-xs font-black text-orange-300 shadow-xl backdrop-blur-md">
+                <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+                <span>Seri: {winStreak.currentStreak}</span>
+              </div>
+            )}
+
             <div
               ref={arenaWrapperRef}
               onPointerDown={() => {
@@ -6272,6 +7056,20 @@ export default function FlappyElephantGame() {
                       <span>Kalkan: 3. Bölüm+</span>
                     </div>
                   )}
+
+                {/* Active Win Streak Indicator during Play */}
+                {gameState === 'PLAYING' && winStreak.currentStreak > 0 && (
+                  <div
+                    className={`pointer-events-none absolute ${
+                      hasActiveShield || (gameMode === 'leveled' && !currentLevelConfig.shieldUnlocked && !currentLevelConfig.isBoss && upgrades.shieldCount > 0)
+                        ? 'top-12'
+                        : 'top-2.5'
+                    } left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-orange-400/50 text-xs font-bold text-orange-300 shadow`}
+                  >
+                    <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                    <span>Seri: {winStreak.currentStreak}</span>
+                  </div>
+                )}
 
             {/* Live Score HUD */}
             {(gameState === 'PLAYING' || gameState === 'PAUSED') && (
@@ -6522,6 +7320,46 @@ export default function FlappyElephantGame() {
                   </div>
                 </div>
 
+                {runCompetitiveSummary && (
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-[10px]">
+                    <div className="rounded-lg bg-slate-800/75 border border-slate-700/80 px-2 py-1.5">
+                      <div className="text-slate-400 font-semibold">{runCompetitiveSummary.tierName} Ligi</div>
+                      <div
+                        className={`font-mono-num font-black text-xs ${
+                          runCompetitiveSummary.lpDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {runCompetitiveSummary.lpDelta >= 0
+                          ? `+${runCompetitiveSummary.lpDelta}`
+                          : runCompetitiveSummary.lpDelta}{' '}
+                        LP
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-800/75 border border-slate-700/80 px-2 py-1.5">
+                      <div className="text-slate-400 font-semibold">Seri Rekor</div>
+                      <div
+                        className={`font-mono-num font-black text-xs ${
+                          runCompetitiveSummary.brokeStreak
+                            ? 'text-rose-300'
+                            : runCompetitiveSummary.nextStreak > 0
+                              ? 'text-orange-300'
+                              : 'text-slate-300'
+                        }`}
+                      >
+                        {runCompetitiveSummary.brokeStreak
+                          ? 'Seri Bitti!'
+                          : `${runCompetitiveSummary.nextStreak} Seri`}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-800/75 border border-slate-700/80 px-2 py-1.5">
+                      <div className="text-slate-400 font-semibold">Kupa Yolu</div>
+                      <div className="font-mono-num font-black text-xs text-amber-300">
+                        +{runCompetitiveSummary.trophiesEarned} Kupa
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-3.5 flex flex-row gap-2">
                   <button
                     type="button"
@@ -6665,6 +7503,29 @@ export default function FlappyElephantGame() {
                     </div>
                   </div>
                 </div>
+
+                {runCompetitiveSummary && (
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-[10px]">
+                    <div className="rounded-lg bg-slate-800/75 border border-slate-700/80 px-2 py-1.5">
+                      <div className="text-slate-400 font-semibold">{runCompetitiveSummary.tierName} Ligi</div>
+                      <div className="font-mono-num font-black text-xs text-emerald-300">
+                        +{runCompetitiveSummary.lpDelta} LP
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-800/75 border border-slate-700/80 px-2 py-1.5">
+                      <div className="text-slate-400 font-semibold">Seri Rekor</div>
+                      <div className="font-mono-num font-black text-xs text-orange-300">
+                        {runCompetitiveSummary.nextStreak} Seri
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-800/75 border border-slate-700/80 px-2 py-1.5">
+                      <div className="text-slate-400 font-semibold">Kupa Yolu</div>
+                      <div className="font-mono-num font-black text-xs text-amber-300">
+                        +{runCompetitiveSummary.trophiesEarned} Kupa
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-3.5 flex flex-col gap-2">
                   <button
@@ -7043,6 +7904,84 @@ export default function FlappyElephantGame() {
                         {secretQuestClaimableCount}
                       </span>
                     )}
+                  </button>
+                </div>
+
+                {/* Compact 3-Card Competitive Strip (League / Streak / Trophy Road) */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void refreshServerSeason();
+                      setCompetitiveTab('league');
+                      setIsCompetitiveOpen(true);
+                    }}
+                    className="relative min-h-[42px] px-2 py-1.5 rounded-2xl bg-white/[0.035] border border-white/[0.08] hover:border-amber-400/50 text-left transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className="text-[10px] font-black truncate"
+                        style={{ color: leagueProgress.tier.color }}
+                      >
+                        {leagueProgress.tier.shortName}
+                      </span>
+                      {leagueClaimableCount > 0 && (
+                        <span className="px-1 rounded-full bg-emerald-400 text-slate-950 text-[8px] font-black shrink-0">
+                          {leagueClaimableCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-mono-num text-slate-300 truncate">
+                      {seasonLeague.leaguePoints} LP
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompetitiveTab('streak');
+                      setIsCompetitiveOpen(true);
+                    }}
+                    className="relative min-h-[42px] px-2 py-1.5 rounded-2xl bg-white/[0.035] border border-white/[0.08] hover:border-orange-400/50 text-left transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-orange-300 truncate">
+                        <Flame className="w-3 h-3 shrink-0" />
+                        <span>Seri</span>
+                      </span>
+                      {streakClaimableCount > 0 && (
+                        <span className="px-1 rounded-full bg-emerald-400 text-slate-950 text-[8px] font-black shrink-0">
+                          {streakClaimableCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-mono-num text-slate-300 truncate">
+                      {winStreak.currentStreak} (R:{winStreak.bestStreak})
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompetitiveTab('trophy');
+                      setIsCompetitiveOpen(true);
+                    }}
+                    className="relative min-h-[42px] px-2 py-1.5 rounded-2xl bg-white/[0.035] border border-white/[0.08] hover:border-cyan-400/50 text-left transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-amber-300 truncate">
+                        <Trophy className="w-3 h-3 shrink-0" />
+                        <span>Kupa</span>
+                      </span>
+                      {trophySummary.claimableCount > 0 && (
+                        <span className="px-1 rounded-full bg-emerald-400 text-slate-950 text-[8px] font-black shrink-0">
+                          {trophySummary.claimableCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-mono-num text-slate-300 truncate">
+                      {trophyRoad.trophies.toLocaleString('tr-TR')} 🏆
+                    </div>
                   </button>
                 </div>
               </div>
@@ -7495,6 +8434,84 @@ export default function FlappyElephantGame() {
                 </button>
               </div>
 
+              {/* Competitive Hub 3-Card Row: Sezon Ligleri / Seri Rekor / Kupa Yolu */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void refreshServerSeason();
+                    setCompetitiveTab('league');
+                    setIsCompetitiveOpen(true);
+                  }}
+                  className="px-2.5 py-2 rounded-2xl border text-left transition-colors cursor-pointer touch-manipulation bg-white/[0.035] border-white/10 hover:border-amber-400/50"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className="text-[11px] font-extrabold truncate"
+                      style={{ color: leagueProgress.tier.color }}
+                    >
+                      {leagueProgress.tier.shortName} Ligi
+                    </span>
+                    {leagueClaimableCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black shrink-0">
+                        {leagueClaimableCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-mono-num font-bold text-slate-200 truncate">
+                    {seasonLeague.leaguePoints} LP
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompetitiveTab('streak');
+                    setIsCompetitiveOpen(true);
+                  }}
+                  className="px-2.5 py-2 rounded-2xl border text-left transition-colors cursor-pointer touch-manipulation bg-white/[0.035] border-white/10 hover:border-orange-400/50"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-orange-300 truncate">
+                      <Flame className="w-3.5 h-3.5 shrink-0" />
+                      <span>Seri Rekor</span>
+                    </span>
+                    {streakClaimableCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black shrink-0">
+                        {streakClaimableCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-mono-num font-bold text-slate-200 truncate">
+                    {winStreak.currentStreak} Seri · R:{winStreak.bestStreak}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompetitiveTab('trophy');
+                    setIsCompetitiveOpen(true);
+                  }}
+                  className="px-2.5 py-2 rounded-2xl border text-left transition-colors cursor-pointer touch-manipulation bg-white/[0.035] border-white/10 hover:border-cyan-400/50"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-300 truncate">
+                      <Trophy className="w-3.5 h-3.5 shrink-0" />
+                      <span>Kupa Yolu</span>
+                    </span>
+                    {trophySummary.claimableCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black shrink-0">
+                        {trophySummary.claimableCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-mono-num font-bold text-slate-200 truncate">
+                    {trophyRoad.trophies.toLocaleString('tr-TR')} Kupa · {trophySummary.unlockedCount}/200
+                  </div>
+                </button>
+              </div>
+
               {/* Owned Inventory Summary Strip */}
               <button
                 type="button"
@@ -7591,6 +8608,7 @@ export default function FlappyElephantGame() {
                 setIsSavedCharsOpen(false);
                 setIsSecretVaultOpen(false);
                 setIsDailyLoginOpen(false);
+                setIsCompetitiveOpen(false);
               }}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
                 !anyModalOpen
@@ -7755,6 +8773,7 @@ export default function FlappyElephantGame() {
         }}
         cloudSyncStatus={cloudSyncStatus}
         lastCloudSyncedAtMs={lastCloudSyncedAtMs}
+        lastLocalSavedAtMs={lastLocalSavedAtMs}
         cloudSyncErrorMsg={cloudSyncErrorMsg}
         onSyncCloudNow={handleManualCloudSync}
         canInstallPwa={canInstallPwa}
@@ -7961,12 +8980,10 @@ export default function FlappyElephantGame() {
           }}
           peanutBank={peanutBank}
           onAddPeanuts={(amount) => {
-            setPeanutBank((prev) => {
-              const next = Math.max(0, Math.min(9999999, Math.floor(prev + amount)));
-              peanutBankRef.current = next;
-              return next;
-            });
+            const next = Math.max(0, Math.min(9999999, Math.floor(peanutBankRef.current + amount)));
+            peanutBankRef.current = next;
             profileUpdatedAtMsRef.current = Date.now();
+            setPeanutBank(next);
             soundEngine.playPeanut();
           }}
           onSetPeanutBank={(amount) => {
@@ -8116,6 +9133,15 @@ export default function FlappyElephantGame() {
               battlePassRef.current = next;
               return next;
             });
+            setSeasonLeague((prev) => {
+              const next = rolloverSeasonLeagueState(
+                prev,
+                nextSeason.seasonNumber,
+                Date.now() + serverOffsetMsRef.current
+              );
+              seasonLeagueRef.current = next;
+              return next;
+            });
             showBanner(`Sezon ${nextSeason.seasonNumber} (${nextSeason.seasonName}) Testi Başladı!`, 3000);
           }}
           onAddTestFriend={() => {
@@ -8262,6 +9288,23 @@ export default function FlappyElephantGame() {
         onClaimReward={handleClaimBattlePassReward}
         onClaimAllAvailable={handleClaimAllBattlePassRewards}
         onClaimQuest={handleClaimBattlePassQuest}
+      />
+
+      <CompetitiveHubModal
+        isOpen={isCompetitiveOpen}
+        onClose={() => setIsCompetitiveOpen(false)}
+        initialTab={competitiveTab}
+        seasonLeague={seasonLeague}
+        winStreak={winStreak}
+        trophyRoad={trophyRoad}
+        serverSeason={serverSeason}
+        serverOffsetMs={serverOffsetMs}
+        onClaimLeagueTier={handleClaimLeagueTier}
+        onClaimAllLeagueTiers={handleClaimAllLeagueTiers}
+        onClaimStreakMilestone={handleClaimStreakMilestone}
+        onClaimAllStreakMilestones={handleClaimAllStreakMilestones}
+        onClaimTrophyNode={handleClaimTrophyNode}
+        onClaimAllTrophyNodes={handleClaimAllTrophyNodes}
       />
 
       <SecretVaultModal

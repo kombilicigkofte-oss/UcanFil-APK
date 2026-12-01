@@ -19,6 +19,19 @@ import {
 } from '../data/dailyLogin';
 import { DEFAULT_CRATE_INVENTORY } from '../data/crates';
 import {
+  createInitialSeasonLeagueState,
+  rolloverSeasonLeagueState,
+  sanitizeSeasonLeagueState,
+} from '../data/seasonLeagues';
+import {
+  createInitialWinStreakState,
+  sanitizeWinStreakState,
+} from '../data/winStreak';
+import {
+  createInitialTrophyRoadState,
+  sanitizeTrophyRoadState,
+} from '../data/trophyRoad';
+import {
   BattlePassServerSeason,
   BattlePassState,
   BodyType,
@@ -32,8 +45,11 @@ import {
   LeveledLeaderboardEntry,
   ProfileCustomizationState,
   SavedCharacterPreset,
+  SeasonLeagueState,
   SecretQuestProgressState,
+  TrophyRoadState,
   UpgradesState,
+  WinStreakState,
 } from '../types/game';
 import type { CloudUserProgress } from '../firebase';
 
@@ -105,6 +121,9 @@ export interface SavedProfile {
   friends: FriendRecord[];
   secretQuests: SecretQuestProgressState;
   dailyLogin: DailyLoginState;
+  seasonLeague: SeasonLeagueState;
+  winStreak: WinStreakState;
+  trophyRoad: TrophyRoadState;
   updatedAtMs: number;
 }
 
@@ -332,6 +351,9 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
     claimedIds: [...rawSecretQuests.claimedIds].sort(),
   };
   const dailyLogin = sanitizeDailyLoginState(raw.dailyLogin);
+  const seasonLeague = sanitizeSeasonLeagueState(raw.seasonLeague, battlePass.seasonNumber);
+  const winStreak = sanitizeWinStreakState(raw.winStreak);
+  const trophyRoad = sanitizeTrophyRoadState(raw.trophyRoad);
 
   return {
     gameMode: raw.gameMode === 'leveled' ? 'leveled' : 'classic',
@@ -390,6 +412,9 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
     friends,
     secretQuests,
     dailyLogin,
+    seasonLeague,
+    winStreak,
+    trophyRoad,
     updatedAtMs: Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0)),
   };
 }
@@ -425,6 +450,9 @@ export function createDefaultProfile(): SavedProfile {
     friends: [],
     secretQuests: createEmptySecretQuestState(),
     dailyLogin: createDefaultDailyLoginState(),
+    seasonLeague: createInitialSeasonLeagueState(),
+    winStreak: createInitialWinStreakState(),
+    trophyRoad: createInitialTrophyRoadState(),
     updatedAtMs: 0,
   });
 }
@@ -722,6 +750,7 @@ export interface MergeCloudAndLocalInput {
   isNewDeviceForAccount: boolean;
   hasPendingLocalDirty: boolean;
   lastSyncedCloudUpdatedAtMs?: number;
+  forceKeepLocalChoices?: boolean;
   serverSeason: BattlePassServerSeason;
   serverNowMs: number;
   todayKey?: string;
@@ -750,6 +779,7 @@ export function mergeCloudAndLocalProgress(
     isNewDeviceForAccount,
     hasPendingLocalDirty,
     lastSyncedCloudUpdatedAtMs = 0,
+    forceKeepLocalChoices = false,
     serverSeason,
     serverNowMs,
     todayKey = getTodayDateKey(),
@@ -827,13 +857,14 @@ export function mergeCloudAndLocalProgress(
   const cloudUpdatedSinceLastSync =
     cloud.updatedAtMs !== undefined &&
     lastSyncedCloudUpdatedAtMs > 0 &&
-    cloud.updatedAtMs > lastSyncedCloudUpdatedAtMs;
+    cloud.updatedAtMs > lastSyncedCloudUpdatedAtMs + 3000;
   const cloudIsNewer =
     cloudUpdatedSinceLastSync ||
     (cloud.updatedAtMs !== undefined && cloud.updatedAtMs > localUpdated + 10000);
   const shouldAdoptCloudEquipped =
-    isSwitchingRegisteredAccount ||
-    (!hasPendingLocalDirty && (isNewDeviceForAccount || localIsEmpty || cloudIsNewer));
+    !forceKeepLocalChoices &&
+    (isSwitchingRegisteredAccount ||
+      (!hasPendingLocalDirty && (isNewDeviceForAccount || localIsEmpty || cloudIsNewer)));
 
   const localUnlocked = isSwitchingRegisteredAccount ? [] : localProfile.unlockedIds;
   const localNameColors = isSwitchingRegisteredAccount ? [] : localProfile.unlockedNameColors;
@@ -845,9 +876,13 @@ export function mergeCloudAndLocalProgress(
     new Set([...DEFAULT_NAME_COLORS, ...localNameColors, ...(cloud.unlockedNameColors || [])])
   ).sort();
 
-  const nextBank =
-    isSwitchingRegisteredAccount ||
-    (!hasPendingLocalDirty && (isNewDeviceForAccount || localIsEmpty || cloudUpdatedSinceLastSync))
+  const nextBank = forceKeepLocalChoices
+    ? localProfile.peanutBank
+    : isSwitchingRegisteredAccount ||
+        (!hasPendingLocalDirty &&
+          (isNewDeviceForAccount ||
+            localIsEmpty ||
+            (cloudUpdatedSinceLastSync && (cloud.updatedAtMs ?? 0) > localUpdated + 2000)))
       ? cloud.peanutBank
       : Math.max(localProfile.peanutBank, cloud.peanutBank);
   const nextUpgrades: UpgradesState = isSwitchingRegisteredAccount
@@ -1155,6 +1190,90 @@ export function mergeCloudAndLocalProgress(
     };
   })();
 
+  const localLeague = isSwitchingRegisteredAccount
+    ? createInitialSeasonLeagueState(serverSeason.seasonNumber)
+    : sanitizeSeasonLeagueState(localProfile.seasonLeague, serverSeason.seasonNumber);
+  const cloudLeague = sanitizeSeasonLeagueState(cloud.seasonLeague, serverSeason.seasonNumber);
+  const mergedLeagueRaw: SeasonLeagueState = (() => {
+    if (isSwitchingRegisteredAccount) return cloudLeague;
+    if (cloudLeague.seasonNumber > localLeague.seasonNumber) return cloudLeague;
+    if (localLeague.seasonNumber > cloudLeague.seasonNumber) return localLeague;
+    const useCloudPoints =
+      cloudLeague.matchesPlayed > localLeague.matchesPlayed ||
+      (cloudLeague.matchesPlayed === localLeague.matchesPlayed && shouldAdoptCloudEquipped);
+    const mergedPeakPoints = Math.max(localLeague.peakPoints, cloudLeague.peakPoints);
+    return sanitizeSeasonLeagueState(
+      {
+        seasonNumber: localLeague.seasonNumber,
+        leaguePoints: useCloudPoints ? cloudLeague.leaguePoints : localLeague.leaguePoints,
+        peakPoints: mergedPeakPoints,
+        highestLeagueReached:
+          cloudLeague.peakPoints >= localLeague.peakPoints
+            ? cloudLeague.highestLeagueReached
+            : localLeague.highestLeagueReached,
+        matchesPlayed: Math.max(localLeague.matchesPlayed, cloudLeague.matchesPlayed),
+        claimedTiers: Array.from(
+          new Set([...localLeague.claimedTiers, ...cloudLeague.claimedTiers])
+        ),
+        archives:
+          cloudLeague.archives.length >= localLeague.archives.length
+            ? cloudLeague.archives
+            : localLeague.archives,
+      },
+      serverSeason.seasonNumber
+    );
+  })();
+  const nextSeasonLeague = rolloverSeasonLeagueState(
+    mergedLeagueRaw,
+    serverSeason.seasonNumber,
+    serverNowMs
+  );
+
+  const localStreak = isSwitchingRegisteredAccount
+    ? createInitialWinStreakState()
+    : sanitizeWinStreakState(localProfile.winStreak);
+  const cloudStreak = sanitizeWinStreakState(cloud.winStreak);
+  const nextWinStreak: WinStreakState = (() => {
+    if (isSwitchingRegisteredAccount) return cloudStreak;
+    const useCloudCurrent =
+      cloudStreak.lastRunAtMs > localStreak.lastRunAtMs ||
+      (cloudStreak.lastRunAtMs === localStreak.lastRunAtMs && shouldAdoptCloudEquipped);
+    const bestStreak = Math.max(
+      localStreak.bestStreak,
+      cloudStreak.bestStreak,
+      localStreak.currentStreak,
+      cloudStreak.currentStreak
+    );
+    return sanitizeWinStreakState({
+      currentStreak: useCloudCurrent ? cloudStreak.currentStreak : localStreak.currentStreak,
+      bestStreak,
+      totalWins: Math.max(localStreak.totalWins, cloudStreak.totalWins),
+      totalLosses: Math.max(localStreak.totalLosses, cloudStreak.totalLosses),
+      lastRunAtMs: Math.max(localStreak.lastRunAtMs, cloudStreak.lastRunAtMs),
+      lastRunOutcome: useCloudCurrent ? cloudStreak.lastRunOutcome : localStreak.lastRunOutcome,
+      claimedMilestones: Array.from(
+        new Set([...localStreak.claimedMilestones, ...cloudStreak.claimedMilestones])
+      ).sort((a, b) => a - b),
+    });
+  })();
+
+  const localTrophyRoad = isSwitchingRegisteredAccount
+    ? createInitialTrophyRoadState()
+    : sanitizeTrophyRoadState(localProfile.trophyRoad);
+  const cloudTrophyRoad = sanitizeTrophyRoadState(cloud.trophyRoad);
+  const nextTrophyRoad: TrophyRoadState = isSwitchingRegisteredAccount
+    ? cloudTrophyRoad
+    : sanitizeTrophyRoadState({
+        trophies: Math.max(localTrophyRoad.trophies, cloudTrophyRoad.trophies),
+        highestRunScore: Math.max(
+          localTrophyRoad.highestRunScore,
+          cloudTrophyRoad.highestRunScore
+        ),
+        claimedNodes: Array.from(
+          new Set([...localTrophyRoad.claimedNodes, ...cloudTrophyRoad.claimedNodes])
+        ).sort((a, b) => a - b),
+      });
+
   const secretQuestsContributed =
     nextSecretQuests.claimedIds.length > cloudSecret.claimedIds.length ||
     Object.entries(nextSecretQuests.progress).some(
@@ -1163,9 +1282,22 @@ export function mergeCloudAndLocalProgress(
   const dailyLoginContributed =
     nextDailyLogin.totalDaysClaimed > cloudDailyLogin.totalDaysClaimed ||
     nextDailyLogin.lastClaimDateKey > cloudDailyLogin.lastClaimDateKey;
+  const competitiveContributed =
+    !cloud.seasonLeague ||
+    !cloud.winStreak ||
+    !cloud.trophyRoad ||
+    nextSeasonLeague.matchesPlayed > cloudLeague.matchesPlayed ||
+    nextSeasonLeague.claimedTiers.length > cloudLeague.claimedTiers.length ||
+    nextWinStreak.totalWins > cloudStreak.totalWins ||
+    nextWinStreak.totalLosses > cloudStreak.totalLosses ||
+    nextWinStreak.bestStreak > cloudStreak.bestStreak ||
+    nextWinStreak.claimedMilestones.length > cloudStreak.claimedMilestones.length ||
+    nextTrophyRoad.trophies > cloudTrophyRoad.trophies ||
+    nextTrophyRoad.claimedNodes.length > cloudTrophyRoad.claimedNodes.length;
 
   const needsImmediateCloudPush = Boolean(
-    hasPendingLocalDirty ||
+    forceKeepLocalChoices ||
+      hasPendingLocalDirty ||
       mergedUnlocked.length > cloud.unlockedIds.length ||
       mergedNameColors.length > (cloud.unlockedNameColors?.length || 0) ||
       nextUnlockedProfileIds.length > (cloud.unlockedProfileIds?.length || 0) ||
@@ -1184,7 +1316,8 @@ export function mergeCloudAndLocalProgress(
       bpContributed ||
       questsContributed ||
       secretQuestsContributed ||
-      dailyLoginContributed
+      dailyLoginContributed ||
+      competitiveContributed
   );
 
   const mergedProfile = canonicalizeProfile({
@@ -1217,6 +1350,9 @@ export function mergeCloudAndLocalProgress(
     friends: nextFriends,
     secretQuests: nextSecretQuests,
     dailyLogin: nextDailyLogin,
+    seasonLeague: nextSeasonLeague,
+    winStreak: nextWinStreak,
+    trophyRoad: nextTrophyRoad,
     updatedAtMs: nextUpdatedAtMs,
   });
 

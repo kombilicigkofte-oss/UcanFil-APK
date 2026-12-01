@@ -861,9 +861,15 @@ export default function PlayerProfileModal({
                                 <span className="truncate">
                                   {item.unlockSource === 'battlepass'
                                     ? 'Battle Pass'
-                                    : item.unlockSource === 'level'
-                                      ? `Sv.${item.unlockLevelReq} Ödülü`
-                                      : 'Gizli Başarım'}
+                                    : item.unlockSource === 'league'
+                                      ? 'Sezon Ligi'
+                                      : item.unlockSource === 'trophy_road'
+                                        ? 'Kupa Yolu'
+                                        : item.unlockSource === 'streak'
+                                          ? 'Seri Rekor'
+                                          : item.unlockSource === 'level'
+                                            ? `Sv.${item.unlockLevelReq} Ödülü`
+                                            : 'Gizli Başarım'}
                                 </span>
                               </div>
                             )}

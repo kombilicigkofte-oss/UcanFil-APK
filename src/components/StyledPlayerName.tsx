@@ -17,11 +17,14 @@ export default function StyledPlayerName({
   const def = colorId ? NAME_COLOR_BY_ID[colorId] : undefined;
   const hasGoldShimmer = effectId === 'ne_bp_prem_3';
   const hasCosmicAura = effectId === 'ne_bp_prem_37';
+  const hasLeagueMaster = effectId === 'ne_league_master';
   const effectClass = hasGoldShimmer
     ? 'ne-bp-prem-3'
     : hasCosmicAura
       ? 'ne-bp-prem-37'
-      : '';
+      : hasLeagueMaster
+        ? 'ne-league-master'
+        : '';
 
   const textNode =
     !def || def.id === 'name_default' ? (
@@ -31,7 +34,9 @@ export default function StyledPlayerName({
             ? 'text-amber-200'
             : hasCosmicAura
               ? 'text-cyan-100'
-              : ''
+              : hasLeagueMaster
+                ? 'text-purple-100'
+                : ''
         }`.trim()}
       >
         {name}
@@ -54,11 +59,15 @@ export default function StyledPlayerName({
     <span className={`${effectClass} min-w-0 max-w-full ${className}`.trim()}>
       <span
         className={`ne-spark-icon text-[0.82em] ${
-          hasGoldShimmer ? 'text-amber-300' : 'text-cyan-300'
+          hasGoldShimmer
+            ? 'text-amber-300'
+            : hasCosmicAura
+              ? 'text-cyan-300'
+              : 'text-purple-300'
         }`}
         aria-hidden="true"
       >
-        {hasGoldShimmer ? '✦' : '⚡'}
+        {hasGoldShimmer ? '✦' : hasCosmicAura ? '⚡' : '♛'}
       </span>
       {textNode}
     </span>

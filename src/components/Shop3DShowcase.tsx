@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Check, Crown, Gift, Lock, Package, RotateCw, Sparkles } from 'lucide-react';
+import { Check, Lock, Package, RotateCcw, RotateCw, Sparkles } from 'lucide-react';
 import { CartoonCrateVisual } from './CartoonCrateVisual';
 import {
   COSMETIC_CATALOG,
   RARITY_LABELS,
   getCosmeticOwnershipSummary,
+  isSpecialCostumeItem,
 } from '../data/cosmetics';
 import { CRATE_TIER_CONFIGS, CRATE_TIER_ORDER } from '../data/crates';
 import {
@@ -17,9 +18,10 @@ import {
   CrateTier,
   EquippedCosmetics,
   GameMode,
+  Rarity,
 } from '../types/game';
 
-type ShowcaseSection = 'crates' | CosmeticCategory | 'special' | 'black';
+type ShowcaseSection = 'crates' | CosmeticCategory | 'special_suit' | 'special' | 'black';
 
 interface Shop3DShowcaseProps {
   peanutBank: number;
@@ -49,15 +51,49 @@ const CRATE_COLORS: Record<
   toon_costume: { main: 0xf97316, trim: 0xfde047, gem: 0xec4899, glow: 0xfb923c, ribbon: 0x38bdf8 },
 };
 
+const RARITY_ACCENT_HEX: Record<Rarity, number> = {
+  common: 0x94a3b8,
+  rare: 0x38bdf8,
+  epic: 0xc084fc,
+  legendary: 0xfbbf24,
+  mythic: 0xf43f5e,
+};
+
+const STAGE_TARGET_COLOR = new THREE.Color(0x38bdf8);
+const STAGE_CUR_COLOR = new THREE.Color(0x38bdf8);
+const STAGE_WHITE_COLOR = new THREE.Color(0xffffff);
+
+function createRadialSpriteTexture(innerRgba: string, midRgba: string, outerRgba: string, size = 128) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const r = size / 2;
+    const grad = ctx.createRadialGradient(r, r, 0, r, r, r);
+    grad.addColorStop(0, innerRgba);
+    grad.addColorStop(0.45, midRgba);
+    grad.addColorStop(1, outerRgba);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function disposeObject3D(root: THREE.Object3D) {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
       obj.geometry?.dispose();
-      if (Array.isArray(obj.material)) {
-        obj.material.forEach((m) => m.dispose());
-      } else {
-        obj.material?.dispose();
-      }
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      mats.forEach((m) => {
+        if ('map' in m && m.map && m.map instanceof THREE.Texture) {
+          m.map.dispose();
+        }
+        m.dispose();
+      });
     }
   });
 }
@@ -67,36 +103,41 @@ function buildCrate3DGroup(tier: CrateTier): {
   lidPivot: THREE.Group;
   gemMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
+  treasureGroup: THREE.Group;
 } {
   const palette = CRATE_COLORS[tier];
   const group = new THREE.Group();
   const isCartoon = tier === 'toon_chaos' || tier === 'toon_pet' || tier === 'toon_costume';
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const bodyMat = new THREE.MeshPhysicalMaterial({
     color: palette.main,
-    roughness: isCartoon ? 0.45 : 0.34,
-    metalness: isCartoon ? 0.08 : 0.28,
+    roughness: isCartoon ? 0.36 : 0.28,
+    metalness: isCartoon ? 0.12 : 0.34,
+    clearcoat: isCartoon ? 0.65 : 0.35,
+    clearcoatRoughness: 0.2,
   });
-  const trimMat = new THREE.MeshStandardMaterial({
+  const trimMat = new THREE.MeshPhysicalMaterial({
     color: palette.trim,
-    roughness: isCartoon ? 0.35 : 0.22,
-    metalness: isCartoon ? 0.2 : 0.82,
+    roughness: isCartoon ? 0.28 : 0.18,
+    metalness: isCartoon ? 0.28 : 0.88,
+    clearcoat: 0.5,
   });
   const darkWoodMat = new THREE.MeshStandardMaterial({
     color: isCartoon ? 0x0f172a : 0x1e293b,
-    roughness: 0.55,
-    metalness: isCartoon ? 0.1 : 0.35,
+    roughness: 0.5,
+    metalness: isCartoon ? 0.12 : 0.38,
   });
   const inkOutlineMat = new THREE.MeshBasicMaterial({
     color: 0x09090b,
     side: THREE.BackSide,
   });
-  const gemMat = new THREE.MeshStandardMaterial({
+  const gemMat = new THREE.MeshPhysicalMaterial({
     color: palette.gem,
     emissive: palette.gem,
-    emissiveIntensity: isCartoon ? 0.95 : 0.75,
-    roughness: 0.12,
-    metalness: 0.3,
+    emissiveIntensity: isCartoon ? 0.95 : 0.85,
+    roughness: 0.08,
+    metalness: 0.25,
+    clearcoat: 0.9,
   });
 
   const addWithInk = (parent: THREE.Object3D, mesh: THREE.Mesh, scale = 1.045) => {
@@ -113,6 +154,37 @@ function buildCrate3DGroup(tier: CrateTier): {
   const baseBox = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.96, 1.24), bodyMat);
   baseBox.position.y = 0.02;
   addWithInk(group, baseBox, 1.045);
+
+  // Inner glowing treasure chamber & golden peanut/coin stack visible when lid opens
+  const treasureGroup = new THREE.Group();
+  treasureGroup.position.set(0, 0.42, 0);
+  const coreCrystal = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.28, 0),
+    new THREE.MeshStandardMaterial({
+      color: palette.glow,
+      emissive: palette.glow,
+      emissiveIntensity: 1.2,
+      roughness: 0.12,
+      metalness: 0.4,
+    })
+  );
+  coreCrystal.position.y = 0.24;
+  treasureGroup.add(coreCrystal);
+  const coinMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.35,
+    metalness: 0.85,
+    roughness: 0.18,
+  });
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI * 2) / 6;
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14), coinMat);
+    coin.position.set(Math.cos(a) * 0.42, 0.06 + (i % 2) * 0.04, Math.sin(a) * 0.28);
+    coin.rotation.x = 0.18 * Math.sin(a);
+    treasureGroup.add(coin);
+  }
+  group.add(treasureGroup);
 
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -239,7 +311,7 @@ function buildCrate3DGroup(tier: CrateTier): {
     group.add(secondRing);
   }
 
-  return { group, lidPivot, gemMesh, ringMesh };
+  return { group, lidPivot, gemMesh, ringMesh, treasureGroup };
 }
 
 function buildPet3DGroup(item: CosmeticItem): {
@@ -1512,27 +1584,62 @@ function buildCosmetic3DGroup(
   } else if (item.category === 'skin') {
     const geo =
       item.shape === 'origami' || item.shape === 'void_prism'
-        ? new THREE.IcosahedronGeometry(0.68, 0)
-        : new THREE.SphereGeometry(0.66, 24, 18);
-    const body = new THREE.Mesh(geo, mainMat);
+        ? new THREE.IcosahedronGeometry(0.66, 0)
+        : new THREE.SphereGeometry(0.64, 28, 22);
+    const skinPhysMat = new THREE.MeshPhysicalMaterial({
+      color: mainCol,
+      roughness: item.shape === 'metallic' ? 0.16 : item.shape === 'pitch_black' ? 0.68 : 0.3,
+      metalness: item.shape === 'metallic' ? 0.85 : item.shape === 'pitch_black' ? 0.12 : 0.25,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.18,
+    });
+    const body = new THREE.Mesh(geo, skinPhysMat);
     group.add(body);
-    // Stylized elephant trunk + ears so skin previews clearly read as Elephant skin!
-    const earGeo = new THREE.SphereGeometry(0.36, 14, 12);
-    const earL = new THREE.Mesh(earGeo, mainMat);
-    earL.scale.set(0.35, 0.95, 0.85);
-    earL.position.set(-0.68, 0.08, 0.05);
+    // Stylized elephant ears + curved trunk + sculpted eyes & tusks!
+    const earGeo = new THREE.SphereGeometry(0.38, 16, 14);
+    const earL = new THREE.Mesh(earGeo, skinPhysMat);
+    earL.scale.set(0.34, 0.96, 0.88);
+    earL.position.set(-0.68, 0.08, 0.04);
     const earR = earL.clone();
-    earR.position.set(0.68, 0.08, 0.05);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.56, 12), mainMat);
-    trunk.rotation.x = Math.PI / 2.6;
-    trunk.position.set(0, -0.15, 0.72);
-    group.add(earL, earR, trunk);
+    earR.position.set(0.68, 0.08, 0.04);
+    const innerEarL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), accentMat);
+    innerEarL.scale.set(0.28, 0.72, 0.68);
+    innerEarL.position.set(-0.64, 0.08, 0.12);
+    const innerEarR = innerEarL.clone();
+    innerEarR.position.set(0.64, 0.08, 0.12);
 
-    if (item.shape === 'stripes' || item.shape === 'blueprint' || item.shape === 'galaxy' || item.shape === 'rainbow' || item.shape === 'mosaic') {
-      const orbit = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 32), accentMat);
-      orbit.rotation.x = Math.PI / 2.5;
-      group.add(orbit);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.095, 0.62, 14), skinPhysMat);
+    trunk.rotation.x = Math.PI / 2.4;
+    trunk.position.set(0, -0.14, 0.74);
+    const trunkTip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), accentMat);
+    trunkTip.position.set(0, -0.22, 1.02);
+
+    const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.15 });
+    const eyeDarkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1 });
+    const tuskMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.22, metalness: 0.1 });
+    for (const sx of [-1, 1]) {
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 12), eyeWhiteMat);
+      sclera.position.set(sx * 0.24, 0.18, 0.56);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), eyeDarkMat);
+      pupil.position.set(sx * 0.26, 0.18, 0.64);
+      const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 10), tuskMat);
+      tusk.position.set(sx * 0.24, -0.16, 0.66);
+      tusk.rotation.x = Math.PI / 2.4;
+      tusk.rotation.z = sx * -0.18;
+      group.add(sclera, pupil, tusk);
     }
+
+    const auraRing = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.036, 10, 36), accentMat);
+    auraRing.rotation.x = Math.PI / 2.3;
+    group.add(earL, earR, innerEarL, innerEarR, trunk, trunkTip, auraRing);
+    return {
+      group,
+      animate: (t) => {
+        group.position.y = Math.sin(t * 2.5) * 0.11;
+        group.rotation.y = Math.sin(t * 0.7) * 0.55;
+        auraRing.rotation.z = t * 1.4;
+      },
+    };
   } else if (item.category === 'suit') {
     if (item.shape === 'golden_rings') {
       const obsidianMat = new THREE.MeshStandardMaterial({
@@ -1706,19 +1813,29 @@ function buildCosmetic3DGroup(
         },
       };
     } else {
-      // 3D Suit armor/jacket bust
-      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.48, 1.08, 18), mainMat);
+      // Enhanced 3D Suit armor/jacket bust with flowing cape, core gem & bevel collar
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.46, 1.08, 20), mainMat);
       torso.position.y = -0.05;
-      const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.52, 0.68), accentMat);
+      const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.68), accentMat);
       chestPlate.position.set(0, 0.16, 0.16);
-      const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), accentMat);
-      shoulderL.position.set(-0.66, 0.34, 0);
+      const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), accentMat);
+      coreGem.position.set(0, 0.18, 0.54);
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.5, 0.13, 20), darkMat);
+      belt.position.y = -0.34;
+      const cape = new THREE.Mesh(
+        new THREE.BoxGeometry(0.92, 1.05, 0.08),
+        new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.45, metalness: 0.2 })
+      );
+      cape.position.set(0, -0.08, -0.56);
+      cape.rotation.x = 0.22;
+      const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), accentMat);
+      shoulderL.position.set(-0.68, 0.34, 0);
       const shoulderR = shoulderL.clone();
-      shoulderR.position.set(0.66, 0.34, 0);
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.07, 10, 24), darkMat);
+      shoulderR.position.set(0.68, 0.34, 0);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.075, 10, 26), darkMat);
       collar.rotation.x = Math.PI / 2;
       collar.position.y = 0.48;
-      group.add(torso, chestPlate, shoulderL, shoulderR, collar);
+      group.add(torso, chestPlate, coreGem, belt, cape, shoulderL, shoulderR, collar);
     }
   } else if (item.shape === 'golden_rings') {
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), accentMat);
@@ -1753,20 +1870,42 @@ function buildCosmetic3DGroup(
       },
     };
   } else {
-    // Trail showcase: orbiting 3D sculptures
+    // Enhanced Trail showcase: glowing core + dual helical ribbons + orbiting crystals
+    const trailCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), accentMat);
+    const helixA = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.035, 10, 36), mainMat);
+    helixA.rotation.x = Math.PI / 3;
+    const helixB = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.028, 10, 36), accentMat);
+    helixB.rotation.y = Math.PI / 3;
+    group.add(trailCore, helixA, helixB);
+    const trailNodes: THREE.Mesh[] = [];
     for (let i = 0; i < 6; i++) {
       const ang = (Math.PI * 2 * i) / 6;
       const node = new THREE.Mesh(
         item.shape === 'binary'
-          ? new THREE.BoxGeometry(0.26, 0.26, 0.26)
+          ? new THREE.BoxGeometry(0.22, 0.22, 0.22)
           : item.shape === 'ring' || item.shape === 'orbit_moons'
-            ? new THREE.TorusGeometry(0.18, 0.05, 8, 18)
-            : new THREE.OctahedronGeometry(0.22, 0),
+            ? new THREE.TorusGeometry(0.16, 0.045, 8, 18)
+            : new THREE.OctahedronGeometry(0.19, 0),
         i % 2 === 0 ? mainMat : accentMat
       );
       node.position.set(Math.cos(ang) * 0.82, Math.sin(ang * 2) * 0.24, Math.sin(ang) * 0.82);
+      trailNodes.push(node);
       group.add(node);
     }
+    return {
+      group,
+      animate: (t) => {
+        group.position.y = Math.sin(t * 2.6) * 0.12;
+        trailCore.rotation.y = t * 2.2;
+        helixA.rotation.z = t * 1.4;
+        helixB.rotation.z = -t * 1.7;
+        trailNodes.forEach((n, idx) => {
+          const ang = t * 1.6 + (Math.PI * 2 * idx) / 6;
+          n.position.set(Math.cos(ang) * 0.82, Math.sin(ang * 2) * 0.24, Math.sin(ang) * 0.82);
+          n.rotation.y = t * 2.4;
+        });
+      },
+    };
   }
 
   return {
@@ -1792,13 +1931,16 @@ export default function Shop3DShowcase({
 }: Shop3DShowcaseProps) {
   const [section, setSection] = useState<ShowcaseSection>('crates');
   const [selectedCrate, setSelectedCrate] = useState<CrateTier>('special');
-  const [selectedByCat, setSelectedByCat] = useState<Record<CosmeticCategory | 'special' | 'black', string>>({
+  const [selectedByCat, setSelectedByCat] = useState<
+    Record<CosmeticCategory | 'special_suit' | 'special' | 'black', string>
+  >({
     pet: 'pet_celestial_phoenix',
     hat: 'hat_ufo_abduct',
     glasses: 'glasses_golden_rings',
     skin: 'skin_void_prism',
     trail: 'trail_golden_rings',
-    suit: 'suit_golden_rings',
+    suit: 'suit_fisherman_coat',
+    special_suit: 'suit_black_shadow_monarch',
     special: 'suit_golden_rings',
     black: 'suit_black_shadow_monarch',
   });
@@ -1808,22 +1950,31 @@ export default function Shop3DShowcase({
   const ownershipSummary = useMemo(() => getCosmeticOwnershipSummary(unlockedIds), [unlockedIds]);
 
   const itemsByCategory = useMemo(() => {
-    const map: Record<CosmeticCategory | 'special' | 'black', CosmeticItem[]> = {
+    const map: Record<CosmeticCategory | 'special_suit' | 'special' | 'black', CosmeticItem[]> = {
       pet: [],
       hat: [],
       glasses: [],
       skin: [],
       trail: [],
       suit: [],
+      special_suit: [],
       special: [],
       black: [],
     };
     for (const item of COSMETIC_CATALOG) {
-      if (item.secretQuestOnly) continue;
+      if (item.secretQuestOnly && !unlockedSet.has(item.id)) continue;
       if (item.hiddenUntilUnlocked && !unlockedSet.has(item.id)) continue;
       if (item.cost === 0 && !item.dropOnly) continue; // skip free "none/classic" defaults
       if (item.leveledOnly && gameMode !== 'leveled') continue;
-      map[item.category].push(item);
+      if (item.category === 'suit') {
+        if (isSpecialCostumeItem(item)) {
+          map.special_suit.push(item);
+        } else {
+          map.suit.push(item);
+        }
+      } else {
+        map[item.category].push(item);
+      }
       if (item.isSpecial) {
         map.special.push(item);
       }
@@ -1841,6 +1992,9 @@ export default function Shop3DShowcase({
   // Persistent single-instance Three.js stage (zero mobile lag!)
   const showcaseRootRef = useRef<THREE.Group | null>(null);
   const animateFnRef = useRef<((t: number) => void) | null>(null);
+  const stageAccentHexRef = useRef<number>(0x38bdf8);
+  const cameraResetRef = useRef<(() => void) | null>(null);
+  const revealPopRef = useRef<number>(0);
 
   const activeCosmeticItem = useMemo(() => {
     if (section === 'crates') return null;
@@ -1855,7 +2009,7 @@ export default function Shop3DShowcase({
     if (!container) return;
 
     const width = Math.max(240, container.clientWidth);
-    const height = Math.max(170, container.clientHeight);
+    const height = Math.max(195, container.clientHeight);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: graphicsQuality !== 'low',
@@ -1871,13 +2025,13 @@ export default function Shop3DShowcase({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.15 : maxRatio));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.15;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#090f1d');
-    scene.fog = new THREE.Fog('#090f1d', 7, 16);
+    scene.background = new THREE.Color('#070d1b');
+    scene.fog = new THREE.Fog('#070d1b', 7.5, 16.5);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -1885,44 +2039,141 @@ export default function Shop3DShowcase({
     scene.environment = envRT.texture;
     roomEnv.dispose();
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 40);
-    camera.position.set(2.45, 1.85, 3.25);
+    const camera = new THREE.PerspectiveCamera(39, width / height, 0.1, 40);
+    camera.position.set(2.38, 1.76, 3.18);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
-    controls.minDistance = 2.1;
-    controls.maxDistance = 6.2;
+    controls.minDistance = 2.05;
+    controls.maxDistance = 5.8;
     controls.maxPolarAngle = Math.PI * 0.56;
     controls.autoRotate = true;
-    controls.autoRotateSpeed = 1.25;
+    controls.autoRotateSpeed = 1.35;
 
-    const hemi = new THREE.HemisphereLight(0xbbe6ff, 0x1e293b, 0.9);
-    const key = new THREE.DirectionalLight(0xfffbeb, 1.9);
-    key.position.set(3.5, 5.5, 4.0);
-    const rim = new THREE.PointLight(0x38bdf8, 2.5, 12);
-    rim.position.set(-2.8, 1.8, -2.5);
-    scene.add(hemi, key, rim);
+    cameraResetRef.current = () => {
+      camera.position.set(2.38, 1.76, 3.18);
+      controls.target.set(0, -0.05, 0);
+      controls.update();
+    };
+    controls.target.set(0, -0.05, 0);
 
+    // 3-point luxury studio lighting + dynamic colored rim light
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 1.0);
+    const key = new THREE.DirectionalLight(0xfffbeb, 2.15);
+    key.position.set(3.8, 6.0, 4.2);
+    const warmFill = new THREE.PointLight(0xfde68a, 1.1, 10);
+    warmFill.position.set(2.6, 0.15, 2.4);
+    const rim = new THREE.PointLight(0x38bdf8, 3.1, 13);
+    rim.position.set(-2.9, 2.0, -2.6);
+    scene.add(hemi, key, warmFill, rim);
+
+    // Multi-tier luxury metallic podium + grounded contact shadow disc
     const pedestalGroup = new THREE.Group();
-    pedestalGroup.position.y = -0.95;
-    const pedBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.38, 1.55, 0.24, 32),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.72 })
-    );
-    const pedRim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.39, 0.045, 10, 40),
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.7,
+    pedestalGroup.position.y = -0.96;
+
+    const pedLower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.52, 1.66, 0.14, 40),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0f172a,
+        roughness: 0.32,
+        metalness: 0.82,
+        clearcoat: 0.5,
       })
     );
+    pedLower.position.y = -0.11;
+
+    const pedBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.36, 1.48, 0.2, 40),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x1e293b,
+        roughness: 0.28,
+        metalness: 0.78,
+        clearcoat: 0.45,
+      })
+    );
+
+    const pedTopPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.24, 1.24, 0.03, 36),
+      new THREE.MeshStandardMaterial({ color: 0x090f1d, roughness: 0.35, metalness: 0.65 })
+    );
+    pedTopPlate.position.y = 0.105;
+
+    const contactShadowTex = createRadialSpriteTexture(
+      'rgba(2, 6, 23, 0.88)',
+      'rgba(2, 6, 23, 0.35)',
+      'rgba(2, 6, 23, 0.0)',
+      128
+    );
+    const contactShadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.1, 2.1),
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    contactShadowDisc.rotation.x = -Math.PI / 2;
+    contactShadowDisc.position.y = 0.125;
+
+    const pedRimMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      metalness: 0.5,
+    });
+    const pedRim = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.04, 12, 48), pedRimMat);
     pedRim.rotation.x = Math.PI / 2;
-    pedRim.position.y = 0.12;
-    pedestalGroup.add(pedBase, pedRim);
+    pedRim.position.y = 0.1;
+
+    const pedOuterArc = new THREE.Mesh(
+      new THREE.TorusGeometry(1.56, 0.024, 10, 48, Math.PI * 1.45),
+      pedRimMat
+    );
+    pedOuterArc.rotation.x = Math.PI / 2;
+    pedOuterArc.position.y = -0.02;
+
+    pedestalGroup.add(pedLower, pedBase, pedTopPlate, contactShadowDisc, pedRim, pedOuterArc);
+
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8;
+      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), pedRimMat);
+      stud.position.set(Math.cos(a) * 1.44, 0.02, Math.sin(a) * 1.44);
+      pedestalGroup.add(stud);
+    }
     scene.add(pedestalGroup);
+
+    // Lightweight ambient floating studio particles (zero per-frame allocations)
+    const particleCount = graphicsQuality === 'low' ? 24 : 48;
+    const pPositions = new Float32Array(particleCount * 3);
+    for (let i = 0; i < particleCount; i++) {
+      const r = 1.3 + Math.random() * 1.9;
+      const theta = Math.random() * Math.PI * 2;
+      pPositions[i * 3] = Math.cos(theta) * r;
+      pPositions[i * 3 + 1] = -0.6 + Math.random() * 2.5;
+      pPositions[i * 3 + 2] = Math.sin(theta) * r;
+    }
+    const particleGeo = new THREE.BufferGeometry();
+    particleGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+    const particleTex = createRadialSpriteTexture(
+      'rgba(255, 255, 255, 0.95)',
+      'rgba(186, 230, 253, 0.45)',
+      'rgba(186, 230, 253, 0.0)',
+      64
+    );
+    const particleMat = new THREE.PointsMaterial({
+      size: 0.11,
+      map: particleTex,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      color: 0xbae6fd,
+    });
+    const studioParticles = new THREE.Points(particleGeo, particleMat);
+    scene.add(studioParticles);
 
     const showcaseRoot = new THREE.Group();
     showcaseRootRef.current = showcaseRoot;
@@ -1939,8 +2190,26 @@ export default function Shop3DShowcase({
 
     const clock = new THREE.Clock();
     let rafId = 0;
+    let lastClock = 0;
     const renderLoop = () => {
       const t = clock.getElapsedTime();
+      const dt = Math.min(0.05, Math.max(0.001, t - lastClock));
+      lastClock = t;
+
+      // Smoothly damp reveal pop-in scale & stage accent color
+      const nextScale = THREE.MathUtils.damp(showcaseRoot.scale.x, 1, 10, dt);
+      showcaseRoot.scale.setScalar(nextScale);
+
+      STAGE_TARGET_COLOR.setHex(stageAccentHexRef.current);
+      STAGE_CUR_COLOR.lerp(STAGE_TARGET_COLOR, Math.min(1, dt * 6));
+      rim.color.copy(STAGE_CUR_COLOR);
+      pedRimMat.color.copy(STAGE_CUR_COLOR);
+      pedRimMat.emissive.copy(STAGE_CUR_COLOR);
+      particleMat.color.copy(STAGE_CUR_COLOR).lerp(STAGE_WHITE_COLOR, 0.35);
+
+      pedOuterArc.rotation.z = t * 0.45;
+      studioParticles.rotation.y = t * 0.09;
+
       if (animateFnRef.current) animateFnRef.current(t);
       controls.update();
       renderer.render(scene, camera);
@@ -1952,6 +2221,7 @@ export default function Shop3DShowcase({
       cancelAnimationFrame(rafId);
       ro.disconnect();
       controls.dispose();
+      cameraResetRef.current = null;
       showcaseRootRef.current = null;
       animateFnRef.current = null;
       disposeObject3D(scene);
@@ -1972,7 +2242,11 @@ export default function Shop3DShowcase({
       disposeObject3D(child);
     }
 
+    root.scale.setScalar(0.84);
+    revealPopRef.current += 1;
+
     if (section === 'crates') {
+      stageAccentHexRef.current = CRATE_COLORS[selectedCrate].glow;
       const built = buildCrate3DGroup(selectedCrate);
       root.add(built.group);
       let openAngle = 0;
@@ -1983,18 +2257,27 @@ export default function Shop3DShowcase({
         built.group.position.y = Math.sin(t * 2.2) * 0.08 + (chestOpenRef.current ? 0.06 : 0);
         built.gemMesh.rotation.y = t * 2.5;
         built.ringMesh.rotation.z = t * 1.1;
+        built.treasureGroup.rotation.y = t * 1.8;
+        built.treasureGroup.visible = openAngle < -0.1;
       };
     } else if (section === 'pet' && activeCosmeticItem) {
+      stageAccentHexRef.current = RARITY_ACCENT_HEX[activeCosmeticItem.rarity];
       const built = buildPet3DGroup(activeCosmeticItem);
       root.add(built.group);
       animateFnRef.current = built.animate;
     } else if (activeCosmeticItem) {
       const isSecretLocked =
         !unlockedSet.has(activeCosmeticItem.id) && Boolean(activeCosmeticItem.hiddenUntilUnlocked);
+      stageAccentHexRef.current = isSecretLocked
+        ? activeCosmeticItem.leveledOnly
+          ? 0x10b981
+          : 0xf43f5e
+        : RARITY_ACCENT_HEX[activeCosmeticItem.rarity];
       const built = buildCosmetic3DGroup(activeCosmeticItem, isSecretLocked);
       root.add(built.group);
       animateFnRef.current = built.animate;
     } else {
+      stageAccentHexRef.current = 0x38bdf8;
       animateFnRef.current = null;
     }
   }, [activeCosmeticItem, section, selectedCrate, unlockedSet]);
@@ -2012,7 +2295,11 @@ export default function Shop3DShowcase({
     { id: 'trail', label: `İz (${ownershipSummary.byCategory.trail.owned})` },
     {
       id: 'suit',
-      label: `Kostüm (${ownershipSummary.byCategory.suit.owned + (gameMode === 'leveled' ? ownershipSummary.byCategory.leveled.owned : 0)})`,
+      label: `Kostüm (${ownershipSummary.byCategory.suit.owned})`,
+    },
+    {
+      id: 'special_suit',
+      label: `Özel Kostüm (${ownershipSummary.byCategory.specialSuit.owned})`,
     },
     {
       id: 'black',
@@ -2024,11 +2311,26 @@ export default function Shop3DShowcase({
     },
   ];
 
+  const activeStageTitle =
+    section === 'crates'
+      ? crateCfg.name
+      : activeCosmeticItem
+        ? !unlockedSet.has(activeCosmeticItem.id) && activeCosmeticItem.hiddenUntilUnlocked
+          ? '??? (Gizli Eşya)'
+          : activeCosmeticItem.name
+        : '3D Vitrin';
+  const activeStageBadge =
+    section === 'crates'
+      ? crateCfg.badgeText || 'Kasa'
+      : activeCosmeticItem
+        ? RARITY_LABELS[activeCosmeticItem.rarity].label
+        : 'Vitrin';
+
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-navigation Switcher covering Crates, all Cosmetic Categories, Siyah Koleksiyon, and Special section */}
-      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-800 rounded-xl border border-slate-700/80">
-        {navItems.map((tab) => (
+      {/* Sub-navigation Switcher covering Crates, all Cosmetic Categories, Özel Kostüm, Siyah, and Special section */}
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-slate-900/90 rounded-xl border border-slate-700/80">
+        {navItems.map((tab, pillIdx) => (
           <button
             key={tab.id}
             type="button"
@@ -2036,18 +2338,23 @@ export default function Shop3DShowcase({
               setSection(tab.id);
               setIsChestOpen(false);
             }}
-            className={`py-1.5 px-1 rounded-lg text-[10px] font-extrabold font-mono-num transition-colors cursor-pointer truncate ${
+            style={{ animationDelay: `${pillIdx * 20}ms` }}
+            className={`animate-dolap-pill py-1.5 px-1.5 rounded-lg text-[10px] font-extrabold font-mono-num transition-all duration-200 cursor-pointer truncate whitespace-nowrap ${
               section === tab.id
-                ? tab.id === 'special'
-                  ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow'
-                  : tab.id === 'black'
-                    ? 'bg-zinc-950 text-purple-300 border border-purple-400 shadow'
-                    : 'bg-cyan-400 text-slate-950 shadow'
-                : tab.id === 'special'
-                  ? 'bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:text-amber-200'
-                  : tab.id === 'black'
-                    ? 'bg-zinc-950/80 text-purple-300 border border-purple-500/45 hover:text-purple-200'
-                    : 'text-slate-300 hover:text-white'
+                ? tab.id === 'special_suit'
+                  ? 'bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-400 text-white shadow'
+                  : tab.id === 'special'
+                    ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow'
+                    : tab.id === 'black'
+                      ? 'bg-zinc-950 text-purple-300 border border-purple-400 shadow'
+                      : 'bg-cyan-400 text-slate-950 shadow'
+                : tab.id === 'special_suit'
+                  ? 'bg-gradient-to-r from-fuchsia-500/15 to-amber-500/15 text-fuchsia-200 border border-fuchsia-400/45 hover:text-white'
+                  : tab.id === 'special'
+                    ? 'bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:text-amber-200'
+                    : tab.id === 'black'
+                      ? 'bg-zinc-950/80 text-purple-300 border border-purple-500/45 hover:text-purple-200'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
             }`}
           >
             {tab.label}
@@ -2056,38 +2363,61 @@ export default function Shop3DShowcase({
       </div>
 
       {/* Interactive 3D Canvas Stage (NO backdrop-blur over WebGL!) */}
-      <div className="relative rounded-2xl border border-cyan-500/40 bg-slate-950 overflow-hidden shadow-inner">
+      <div className="relative rounded-2xl border border-cyan-400/40 bg-slate-950 overflow-hidden shadow-xl shadow-slate-950/70">
         <div
           ref={mountRef}
           onClick={() => {
             if (section === 'crates') setIsChestOpen((p) => !p);
           }}
-          className="w-full h-[185px] landscape:h-[165px] touch-none overscroll-contain cursor-grab active:cursor-grabbing"
+          className="w-full h-[215px] sm:h-[235px] landscape:h-[180px] touch-none overscroll-contain cursor-grab active:cursor-grabbing"
         />
 
-        <div className="pointer-events-none absolute top-2.5 left-3 right-3 flex items-center justify-between gap-2">
-          <span className="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-700 text-[10px] font-bold text-cyan-200 inline-flex items-center gap-1">
-            <RotateCw className="w-3 h-3" />
-            Sürükle çevir · Yakınlaştır
-          </span>
+        {/* Top Stage HUD: Active Item Title + Controls */}
+        <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2">
+          <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700/90 max-w-[60%]">
+            <div className="text-[11px] font-extrabold text-white truncate">{activeStageTitle}</div>
+            <div className="text-[9px] font-bold text-cyan-300 uppercase tracking-wider truncate">
+              {activeStageBadge}
+            </div>
+          </div>
 
-          {section === 'crates' && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setIsChestOpen((p) => !p)}
-              className="pointer-events-auto px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer transition-colors"
+              onClick={() => cameraResetRef.current?.()}
+              className="pointer-events-auto p-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white cursor-pointer transition-colors"
+              title="Kamerayı Sıfırla"
+              aria-label="Kamerayı Sıfırla"
             >
-              {isChestOpen ? 'Kapağı Kapat' : 'Kapağı Aç / Bak'}
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
-          )}
+
+            {section === 'crates' && (
+              <button
+                type="button"
+                onClick={() => setIsChestOpen((p) => !p)}
+                className="pointer-events-auto px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-extrabold cursor-pointer transition-colors whitespace-nowrap"
+              >
+                {isChestOpen ? 'Kapağı Kapat' : 'Kapağı Aç / Bak'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Subtle Interaction Hint */}
+        <div className="pointer-events-none absolute bottom-2 left-2.5">
+          <span className="px-2 py-0.5 rounded bg-slate-900/85 border border-slate-800 text-[9px] font-semibold text-slate-300 inline-flex items-center gap-1">
+            <RotateCw className="w-2.5 h-2.5 text-cyan-300" />
+            Sürükle çevir · Yakınlaştır
+          </span>
         </div>
       </div>
 
       {/* Section Controls & Quick Action Card */}
       {section === 'crates' ? (
-        <div className="flex flex-col gap-3">
+        <div key="showcase-section-crates" className="flex flex-col gap-3 animate-dolap-tab">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {CRATE_TIER_ORDER.map((tier) => {
+            {CRATE_TIER_ORDER.map((tier, idx) => {
               const cfg = CRATE_TIER_CONFIGS[tier];
               const owned = crateInventory[tier] || 0;
               return (
@@ -2098,10 +2428,11 @@ export default function Shop3DShowcase({
                     setSelectedCrate(tier);
                     setIsChestOpen(false);
                   }}
-                  className={`p-2 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                  style={{ animationDelay: `${Math.min(idx, 10) * 24}ms` }}
+                  className={`animate-dolap-card p-2 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2 ${
                     selectedCrate === tier
-                      ? 'bg-cyan-500/20 border-cyan-400 text-white'
-                      : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white'
+                      ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-sm shadow-cyan-500/20'
+                      : 'bg-slate-800/75 border-slate-700/80 text-slate-300 hover:text-white hover:border-slate-600'
                   }`}
                 >
                   <CartoonCrateVisual tier={tier} size={28} />
@@ -2109,7 +2440,7 @@ export default function Shop3DShowcase({
                     <div className="text-[11px] font-extrabold truncate">{cfg.name}</div>
                     <div className="mt-0.5 flex items-center justify-between text-[10px] font-mono-num text-amber-300">
                       <span>{cfg.unitCost}F</span>
-                      {owned > 0 && <span className="text-cyan-300">x{owned}</span>}
+                      {owned > 0 && <span className="text-cyan-300 font-bold">x{owned}</span>}
                     </div>
                   </div>
                 </button>
@@ -2117,7 +2448,7 @@ export default function Shop3DShowcase({
             })}
           </div>
 
-          <div className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 flex flex-col gap-2.5">
+          <div className="p-3.5 rounded-xl bg-slate-800/85 border border-slate-700/90 flex flex-col gap-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
                 <CartoonCrateVisual tier={selectedCrate} size={36} />
@@ -2144,7 +2475,7 @@ export default function Shop3DShowcase({
                   <button
                     type="button"
                     onClick={onSwitchToLeveled}
-                    className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold cursor-pointer"
+                    className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
                   >
                     Seviyeliye Geç
                   </button>
@@ -2156,7 +2487,7 @@ export default function Shop3DShowcase({
                   type="button"
                   onClick={() => onBuySingleCrate(selectedCrate)}
                   disabled={peanutBank < crateCfg.unitCost}
-                  className={`py-2 px-3 rounded-lg text-xs font-extrabold font-mono-num inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold font-mono-num inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                     peanutBank >= crateCfg.unitCost
                       ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 cursor-pointer'
                       : 'bg-slate-700 text-slate-500 cursor-not-allowed'
@@ -2169,7 +2500,7 @@ export default function Shop3DShowcase({
                   type="button"
                   onClick={() => onOpenCrate(selectedCrate)}
                   disabled={peanutBank < crateCfg.unitCost}
-                  className={`py-2 px-3 rounded-lg text-xs font-extrabold font-mono-num transition-colors ${
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold font-mono-num transition-colors whitespace-nowrap ${
                     peanutBank >= crateCfg.unitCost
                       ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
                       : 'bg-slate-700 text-slate-500 cursor-not-allowed'
@@ -2189,11 +2520,23 @@ export default function Shop3DShowcase({
           const isEquipped = equipped[active.category] === active.id;
           const isDropOnly = Boolean(active.dropOnly);
           const isSecretLocked = !isUnlocked && Boolean(active.hiddenUntilUnlocked);
-          const canAfford = !isDropOnly && peanutBank >= active.cost;
           const rarityMeta = RARITY_LABELS[active.rarity];
 
           return (
-            <div className="flex flex-col gap-3">
+            <div key={`showcase-section-${section}`} className="flex flex-col gap-3 animate-dolap-tab">
+              {section === 'special_suit' && (
+                <div className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-rose-950/60 to-amber-950/55 border border-fuchsia-400/55 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-fuchsia-200">
+                      Özel &amp; Nadir Kostümler
+                    </div>
+                    <div className="text-[10px] text-slate-300 truncate">
+                      Sadece 3D vitrin incelemesi! Satın alma 2D Dolap veya Kutulardan yapılır.
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {section === 'special' && (
                 <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-950/75 via-purple-950/60 to-slate-900 border border-amber-400/55 flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -2201,7 +2544,7 @@ export default function Shop3DShowcase({
                       Özel İmparator Kasası (%60 Özel Düşüş)
                     </div>
                     <div className="text-[10px] text-slate-300 truncate">
-                      3D incele, doğrudan al veya şans kasasıyla çıkar!
+                      Buradan yalnızca Kasa alınır; özel eşyaları 3D incele!
                     </div>
                   </div>
                   <button
@@ -2211,7 +2554,7 @@ export default function Shop3DShowcase({
                       setSection('crates');
                       setIsChestOpen(false);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold shrink-0 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold shrink-0 cursor-pointer whitespace-nowrap"
                   >
                     3D Kutu ({CRATE_TIER_CONFIGS.special.unitCost}F)
                   </button>
@@ -2225,45 +2568,57 @@ export default function Shop3DShowcase({
                       Siyah Koleksiyon (Tüm Parçalar Efsanevi!)
                     </div>
                     <div className="text-[10px] text-slate-300 truncate">
-                      Obsidyen Taç, Kara Delik Vizörü, Kara Oniks, Gölge İmparator, Tutulma İzi & Gölge Kuzgunu.
+                      Obsidyen Taç, Kara Delik Vizörü, Kara Oniks, Gölge İmparator &amp; Gölge Kuzgunu.
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-1.5 max-h-[155px] overflow-y-auto pr-1">
-                {list.map((item) => {
+              <div className="grid grid-cols-2 gap-1.5 max-h-[160px] overflow-y-auto pr-1">
+                {list.map((item, idx) => {
                   const unlocked = unlockedSet.has(item.id);
                   const secretLocked = !unlocked && Boolean(item.hiddenUntilUnlocked);
                   const eq = equipped[item.category] === item.id;
+                  const rMeta = RARITY_LABELS[item.rarity];
                   return (
                     <button
-                      key={item.id}
+                      key={`${section}-${item.id}`}
                       type="button"
                       onClick={() =>
                         setSelectedByCat((prev) => ({ ...prev, [section]: item.id }))
                       }
-                      className={`p-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                      style={{ animationDelay: `${Math.min(idx, 12) * 26}ms` }}
+                      className={`animate-dolap-card p-2 rounded-xl border text-left transition-colors cursor-pointer ${
                         active.id === item.id
-                          ? 'bg-cyan-500/20 border-cyan-400 text-white'
-                          : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white'
+                          ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-sm shadow-cyan-500/20'
+                          : 'bg-slate-800/75 border-slate-700/80 text-slate-300 hover:text-white hover:border-slate-600'
                       }`}
                     >
                       <div className="text-[11px] font-bold truncate">
                         {secretLocked ? '???' : item.name}
                       </div>
                       <div className="mt-0.5 flex items-center justify-between text-[10px]">
-                        <span className={RARITY_LABELS[item.rarity].textClass}>
-                          {secretLocked ? 'Gizli' : RARITY_LABELS[item.rarity].label}
+                        <span className={rMeta.textClass}>
+                          {secretLocked ? 'Gizli' : rMeta.label}
                         </span>
-                        <span className="font-mono-num text-amber-300 font-bold">
+                        <span
+                          className={`font-mono-num font-bold ${
+                            eq
+                              ? 'text-purple-300'
+                              : unlocked
+                                ? 'text-emerald-300'
+                                : item.dropOnly
+                                  ? 'text-rose-300'
+                                  : 'text-slate-400'
+                          }`}
+                        >
                           {eq
                             ? 'Takılı'
                             : unlocked
                               ? 'Açık'
                               : item.dropOnly
                                 ? 'Kutu'
-                                : `${item.cost}F`}
+                                : `2D · ${item.cost}F`}
                         </span>
                       </div>
                     </button>
@@ -2271,7 +2626,7 @@ export default function Shop3DShowcase({
                 })}
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-800/85 border border-slate-700/90 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-cyan-300 shrink-0" />
@@ -2282,49 +2637,55 @@ export default function Shop3DShowcase({
                   <div className={`text-xs font-semibold mt-0.5 ${rarityMeta.textClass}`}>
                     {isSecretLocked
                       ? active.dropRateLabel || 'Sadece Kutudan Çıkar'
-                      : `${rarityMeta.label} · 3D İnceleme`}
+                      : isUnlocked
+                        ? `${rarityMeta.label} · 3D İnceleme`
+                        : isDropOnly
+                          ? `${rarityMeta.label} · Yalnızca Kutulardan Çıkar`
+                          : `${rarityMeta.label} · 3D Vitrinden Alınamaz (2D Dolap: ${active.cost}F)`}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSelectOrBuyCosmetic(active)}
-                  disabled={!isUnlocked && (isDropOnly || !canAfford)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
-                    isEquipped
-                      ? 'bg-purple-500 hover:bg-purple-400 text-white cursor-pointer'
-                      : isUnlocked
-                        ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 cursor-pointer'
-                        : isDropOnly
-                          ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200 cursor-not-allowed'
-                          : canAfford
-                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
-                            : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                  }`}
-                >
-                  {isEquipped ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>
-                        {active.category === 'pet' || active.category === 'suit'
-                          ? 'Takılı · Çıkar'
-                          : 'Takılı'}
-                      </span>
-                    </>
-                  ) : isUnlocked ? (
-                    <span>Kuşan</span>
-                  ) : isDropOnly ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Kutu Özel</span>
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span className="font-mono-num">{active.cost}F Al</span>
-                    </>
-                  )}
-                </button>
+                {isUnlocked ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectOrBuyCosmetic(active)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+                      isEquipped
+                        ? 'bg-purple-500 hover:bg-purple-400 text-white'
+                        : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                    }`}
+                  >
+                    {isEquipped ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>
+                          {active.category === 'pet' || active.category === 'suit'
+                            ? 'Takılı · Çıkar'
+                            : 'Takılı'}
+                        </span>
+                      </>
+                    ) : (
+                      <span>Kuşan</span>
+                    )}
+                  </button>
+                ) : isDropOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSection('crates');
+                      setIsChestOpen(false);
+                    }}
+                    className="px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    <span>Kutulara Git</span>
+                  </button>
+                ) : (
+                  <div className="px-3 py-2 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 bg-slate-900/90 border border-slate-700 text-slate-300 whitespace-nowrap">
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>2D Dolaptan Al</span>
+                  </div>
+                )}
               </div>
             </div>
           );

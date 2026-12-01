@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
+  Download,
   Gauge,
   LayoutGrid,
   LogIn,
@@ -40,6 +41,7 @@ interface SettingsModalProps {
   onOpenAuth: () => void;
   cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   lastCloudSyncedAtMs?: number;
+  lastLocalSavedAtMs?: number;
   cloudSyncErrorMsg?: string | null;
   onSyncCloudNow?: () => Promise<boolean>;
   canInstallPwa?: boolean;
@@ -90,12 +92,14 @@ export default function SettingsModal({
   onOpenAuth,
   cloudSyncStatus = 'idle',
   lastCloudSyncedAtMs = 0,
+  lastLocalSavedAtMs = 0,
   cloudSyncErrorMsg = null,
   onSyncCloudNow,
   canInstallPwa = false,
   onInstallPwa,
 }: SettingsModalProps) {
-  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const effectiveLastSavedMs = Math.max(lastCloudSyncedAtMs || 0, lastLocalSavedAtMs || 0);
 
   if (!isOpen) return null;
 
@@ -367,69 +371,87 @@ export default function SettingsModal({
               </div>
             </div>
 
-            {/* Cloud Sync Status & Manual Sync / Backup Controls */}
+            {/* Auto-Save Status & Manual Save Controls (Both Guest & Cloud Accounts) */}
             <div className="pt-2.5 border-t border-slate-700/70 flex flex-col gap-2">
-              {isGuest ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/75 border border-slate-700/70">
+                <div className="flex items-center gap-2 min-w-0 text-[11px]">
+                  {!isGuest && cloudSyncStatus === 'error' ? (
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  ) : !isGuest && cloudSyncStatus === 'syncing' ? (
+                    <RefreshCw className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">
+                      {isGuest
+                        ? 'Otomatik Cihaz Kaydı Aktif'
+                        : cloudSyncStatus === 'error'
+                          ? 'Bulut Kayıt Bekliyor (Cihaza Kaydedildi)'
+                          : cloudSyncStatus === 'syncing'
+                            ? 'Buluta ve Cihaza Kaydediliyor...'
+                            : 'Otomatik Bulut + Cihaz Kaydı Aktif'}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {!isGuest && cloudSyncErrorMsg
+                        ? cloudSyncErrorMsg
+                        : effectiveLastSavedMs > 0
+                          ? `Son kayıt: ${new Date(effectiveLastSavedMs).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                          : isGuest
+                            ? 'Değişikliklerin bu cihaza anında kaydedilir'
+                            : 'PC & telefon arası anlık eşitleme açık'}
+                    </div>
+                  </div>
+                </div>
+                {onSyncCloudNow && (
+                  <button
+                    type="button"
+                    disabled={!isGuest && cloudSyncStatus === 'syncing'}
+                    onClick={async () => {
+                      const ok = await onSyncCloudNow();
+                      setBackupNotice(
+                        ok
+                          ? {
+                              ok: true,
+                              text: isGuest
+                                ? 'İlerlemen bu cihaza kaydedildi ✓ (Telefon ↔ PC eşitleme için Buluta Bağla)'
+                                : 'Tüm eşya, fıstık ve ilerlemen buluta ve cihaza kaydedildi ✓',
+                            }
+                          : {
+                              ok: false,
+                              text:
+                                cloudSyncErrorMsg ||
+                                'Cihazına kaydedildi ama buluta ulaşılamadı; internetini kontrol edip tekrar dene.',
+                            }
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black cursor-pointer disabled:opacity-50 shrink-0 touch-manipulation"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>Şimdi Kaydet</span>
+                  </button>
+                )}
+              </div>
+
+              {isGuest && (
                 <div className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-400/35 flex items-start gap-2 text-[11px] text-amber-100">
                   <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                   <span>
-                    Misafir hesapta eşyaların sadece bu cihaza kaydedilir! Telefonda da eşyalarının
-                    gelmesi ve silinmemesi için yukarıdan <strong>Buluta Bağla</strong>&apos;ya basıp
-                    e-posta hesabı oluştur.
+                    Misafir hesapta kayıt sadece bu cihazda tutulur! Telefonda da eşyalarının
+                    gelmesi için yukarıdan <strong>Buluta Bağla</strong>&apos;ya basıp e-posta hesabı aç.
                   </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/75 border border-slate-700/70">
-                  <div className="flex items-center gap-2 min-w-0 text-[11px]">
-                    {cloudSyncStatus === 'error' ? (
-                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                    ) : cloudSyncStatus === 'syncing' ? (
-                      <RefreshCw className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-bold text-white truncate">
-                        {cloudSyncStatus === 'error'
-                          ? 'Bulut Eşitleme Hatası'
-                          : cloudSyncStatus === 'syncing'
-                            ? 'Bulutla Eşitleniyor...'
-                            : 'Bulut Kayıt Aktif (Otomatik)'}
-                      </div>
-                      <div className="text-[10px] text-slate-400 truncate">
-                        {cloudSyncErrorMsg
-                          ? cloudSyncErrorMsg
-                          : lastCloudSyncedAtMs > 0
-                            ? `Son eşitleme: ${new Date(lastCloudSyncedAtMs).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
-                            : 'PC & telefon arası anlık eşitleme açık'}
-                      </div>
-                    </div>
-                  </div>
-                  {onSyncCloudNow && (
-                    <button
-                      type="button"
-                      disabled={cloudSyncStatus === 'syncing'}
-                      onClick={async () => {
-                        const ok = await onSyncCloudNow();
-                        setBackupNotice(
-                          ok
-                            ? 'Tüm eşya, fıstık ve ilerlemen bulutla eşitlendi ✓'
-                            : 'Buluta bağlanılamadı; internetini kontrol edip tekrar dene.'
-                        );
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black cursor-pointer disabled:opacity-50 shrink-0"
-                    >
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>Şimdi Eşitle</span>
-                    </button>
-                  )}
                 </div>
               )}
 
-
               {backupNotice && (
-                <div className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 rounded-lg px-2.5 py-1.5">
-                  {backupNotice}
+                <div
+                  className={`text-[11px] font-semibold rounded-lg px-2.5 py-1.5 border ${
+                    backupNotice.ok
+                      ? 'text-emerald-300 bg-emerald-500/10 border-emerald-400/30'
+                      : 'text-amber-200 bg-amber-500/12 border-amber-400/35'
+                  }`}
+                >
+                  {backupNotice.text}
                 </div>
               )}
             </div>

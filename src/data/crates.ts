@@ -8,6 +8,7 @@ export interface CrateTierConfig {
   duplicateRefundPerSlot: number;
   description: string;
   badgeText?: string;
+  accentColor?: string;
   leveledOnly?: boolean;
   isCartoon?: boolean;
 }
@@ -115,6 +116,8 @@ export const CRATE_TIER_ORDER: CrateTier[] = [
   'special',
   'mythic',
 ];
+
+export const CRATE_BY_TIER = CRATE_TIER_CONFIGS;
 
 export const DEFAULT_CRATE_INVENTORY: CrateInventoryState = {
   standard: 0,

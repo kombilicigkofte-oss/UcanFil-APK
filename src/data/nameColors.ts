@@ -333,6 +333,41 @@ export const NAME_COLOR_CATALOG: NameColorDefinition[] = [
     fastAnimation: true,
     swatchGradient: 'linear-gradient(90deg, #facc15, #22d3ee, #f43f5e, #ffffff)',
   },
+  // Competitive Exclusive Name Colors (Season Leagues & Trophy Road)
+  {
+    id: 'nc_league_gold',
+    name: 'Altın Şampiyon (Lig)',
+    tier: 'legendary',
+    cost: 0,
+    colorsLabel: 'Şampanya Altın · Güneş · Kehribar',
+    swatchGradient: 'linear-gradient(90deg, #fef08a, #facc15, #f59e0b, #ffffff)',
+  },
+  {
+    id: 'nc_league_legend',
+    name: 'Efsanevi Yakut (Lig)',
+    tier: 'emperor',
+    cost: 0,
+    colorsLabel: 'Yakut · Kraliyet Altını · Beyaz Işık',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #f43f5e, #facc15, #ffffff, #e11d48)',
+  },
+  {
+    id: 'nc_trophy_champ',
+    name: 'Kupa Altını (Kupa Yolu)',
+    tier: 'legendary',
+    cost: 0,
+    colorsLabel: 'Altın · Turkuaz · Elmas',
+    swatchGradient: 'linear-gradient(90deg, #fde047, #38bdf8, #f59e0b, #ffffff)',
+  },
+  {
+    id: 'nc_trophy_galaxy',
+    name: 'Astral Kupa (Kupa Yolu)',
+    tier: 'emperor',
+    cost: 0,
+    colorsLabel: 'Mor Nebüla · Altın · Cyan Prizma',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #c084fc, #facc15, #22d3ee, #f43f5e)',
+  },
 ];
 
 export const NAME_COLOR_BY_ID: Record<string, NameColorDefinition> = Object.fromEntries(

@@ -58,7 +58,7 @@ export default function EntryAnimationPreview({
 
     const loopPeriod = 1.65;
     const effectDuration =
-      entryId === 'ea_bp_prem_47'
+      entryId === 'ea_bp_prem_47' || entryId === 'ea_trophy_legend'
         ? 1.35
         : entryId === 'ea_bp_prem_30' || entryId === 'ea_plasma_thunder'
           ? 1.18

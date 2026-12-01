@@ -119,6 +119,42 @@ const FRAME_RING_STYLE_MAP: Record<
     glow: '0 0 20px rgba(168, 85, 247, 0.72)',
     cornerGem: 'purple',
   },
+  frame_league_silver: {
+    conic: 'linear-gradient(135deg, #e2e8f0, #94a3b8, #cbd5e1)',
+    spinClass: '',
+    glow: '0 0 12px rgba(203, 213, 225, 0.45)',
+    cornerGem: 'cyan',
+  },
+  frame_league_platinum: {
+    conic: 'conic-gradient(from 0deg, #22d3ee, #e0f2fe, #0ea5e9, #a5f3fc, #22d3ee)',
+    spinClass: 'avatar-frame-spin',
+    glow: '0 0 17px rgba(34, 211, 238, 0.62)',
+    cornerGem: 'cyan',
+  },
+  frame_league_legend: {
+    conic: 'conic-gradient(from 0deg, #f43f5e, #facc15, #ffffff, #e11d48, #fde047, #f43f5e)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 22px rgba(244, 63, 94, 0.78)',
+    cornerGem: 'gold',
+  },
+  frame_streak_50: {
+    conic: 'conic-gradient(from 0deg, #f97316, #fde047, #ef4444, #fb923c, #f97316)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 20px rgba(249, 115, 22, 0.75)',
+    cornerGem: 'rose',
+  },
+  frame_trophy_bronze: {
+    conic: 'linear-gradient(135deg, #ea580c, #fdba74, #9a3412)',
+    spinClass: '',
+    glow: '0 0 11px rgba(234, 88, 12, 0.42)',
+    cornerGem: 'gold',
+  },
+  frame_trophy_gold: {
+    conic: 'conic-gradient(from 0deg, #facc15, #fef08a, #f59e0b, #38bdf8, #facc15)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 19px rgba(250, 204, 21, 0.68)',
+    cornerGem: 'gold',
+  },
 };
 
 export default function ProfileFrameAvatar({

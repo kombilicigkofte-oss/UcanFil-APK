@@ -113,19 +113,36 @@ export function getEntryElephantTransform(
     };
   }
 
-  if (effect.id === 'ea_bp_prem_47') {
-    // Emperor portal emerge: bursts out of dimensional rift with golden aura
+  if (effect.id === 'ea_bp_prem_47' || effect.id === 'ea_trophy_legend') {
+    const isTrophy = effect.id === 'ea_trophy_legend';
     const emerge = easeOutBack(clamp01((t - 0.06) / 0.36));
     const scale = 0.3 + 0.7 * emerge;
     return {
       scaleX: scale,
       scaleY: scale,
       alpha: clamp01((t - 0.03) / 0.22),
-      glowColor: t % 0.18 < 0.09 ? '#FACC15' : '#38BDF8',
+      glowColor: isTrophy
+        ? t % 0.18 < 0.09 ? '#FACC15' : '#F43F5E'
+        : t % 0.18 < 0.09 ? '#FACC15' : '#38BDF8',
       glowRadius: 58,
       glowAlpha: Math.max(0, 1 - p * 0.95) * 0.64,
-      flashTint: 'rgba(244, 63, 94, 1)',
+      flashTint: isTrophy ? 'rgba(250, 204, 21, 1)' : 'rgba(244, 63, 94, 1)',
       flashAlpha: Math.max(0, 1 - t / 0.34) * 0.22,
+    };
+  }
+
+  if (effect.id === 'ea_league_diamond') {
+    const mat = clamp01(t / 0.32);
+    const bounce = easeOutBack(mat);
+    return {
+      scaleX: 0.4 + 0.6 * bounce,
+      scaleY: 1.18 - 0.18 * bounce,
+      alpha: clamp01(mat * 1.25),
+      glowColor: '#38BDF8',
+      glowRadius: 50,
+      glowAlpha: Math.max(0, 1 - p * 1.1) * 0.56,
+      flashTint: 'rgba(224, 242, 254, 1)',
+      flashAlpha: Math.max(0, 1 - t / 0.28) * 0.18,
     };
   }
 
@@ -292,7 +309,8 @@ export function drawEntryEffectBack(
     return;
   }
 
-  if (effect.id === 'ea_bp_prem_15') {
+  if (effect.id === 'ea_bp_prem_15' || effect.id === 'ea_league_diamond') {
+    const isDiamond = effect.id === 'ea_league_diamond';
     // CYBER TELEPORTATION PORTAL: Vertical glowing warp gate + twin counter-rotating HUD rings
     const openFrac = clamp01(t / 0.22);
     const closeFrac = clamp01((effect.duration - t) / 0.34);
@@ -304,9 +322,9 @@ export function drawEntryEffectBack(
 
     // Neon portal core glow
     const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(8, ry * 1.25));
-    grad.addColorStop(0, 'rgba(224, 242, 254, 0.92)');
-    grad.addColorStop(0.35, 'rgba(34, 211, 238, 0.62)');
-    grad.addColorStop(0.75, 'rgba(168, 85, 247, 0.35)');
+    grad.addColorStop(0, 'rgba(224, 242, 254, 0.94)');
+    grad.addColorStop(0.35, isDiamond ? 'rgba(56, 189, 248, 0.72)' : 'rgba(34, 211, 238, 0.62)');
+    grad.addColorStop(0.75, isDiamond ? 'rgba(14, 165, 233, 0.4)' : 'rgba(168, 85, 247, 0.35)');
     grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
     ctx.globalAlpha = fadeOut;
     ctx.fillStyle = grad;
@@ -315,7 +333,7 @@ export function drawEntryEffectBack(
     ctx.fill();
 
     // Portal elliptical rim
-    ctx.strokeStyle = '#22D3EE';
+    ctx.strokeStyle = isDiamond ? '#E0F2FE' : '#22D3EE';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.ellipse(0, 0, Math.max(2, rx), Math.max(2, ry), 0, 0, Math.PI * 2);
@@ -324,7 +342,7 @@ export function drawEntryEffectBack(
     // Segmented rotating cyber HUD rings around elephant
     ctx.save();
     ctx.rotate(t * 5.2);
-    ctx.strokeStyle = '#A855F7';
+    ctx.strokeStyle = isDiamond ? '#38BDF8' : '#A855F7';
     ctx.lineWidth = 2.4;
     for (let s = 0; s < 4; s++) {
       const sa = (Math.PI * 0.5) * s;
@@ -573,7 +591,8 @@ export function drawEntryEffectFront(
     return;
   }
 
-  if (effect.id === 'ea_bp_prem_15') {
+  if (effect.id === 'ea_bp_prem_15' || effect.id === 'ea_league_diamond') {
+    const isDiamond = effect.id === 'ea_league_diamond';
     // Vertical laser holographic materialize scanline across the elephant
     if (t < 0.46) {
       const scanP = clamp01(t / 0.46);
@@ -587,12 +606,14 @@ export function drawEntryEffectFront(
       ctx.fillRect(elephantX - 46, scanY - 2.5, 92, 5);
     }
 
-    // Dual expanding cyber shock rings
+    // Dual expanding cyber/diamond shock rings
     for (let rIdx = 0; rIdx < 2; rIdx++) {
       const rp = clamp01((t - 0.06 - rIdx * 0.14) / (effect.duration * 0.72));
       if (rp <= 0 || rp >= 1) continue;
       ctx.globalAlpha = (1 - rp) * 0.82;
-      ctx.strokeStyle = rIdx === 0 ? '#22D3EE' : '#C084FC';
+      ctx.strokeStyle = isDiamond
+        ? rIdx === 0 ? '#E0F2FE' : '#38BDF8'
+        : rIdx === 0 ? '#22D3EE' : '#C084FC';
       ctx.lineWidth = 3 * (1 - rp * 0.5);
       ctx.beginPath();
       ctx.ellipse(anchorX, anchorY, 18 + easeOutCubic(rp) * 56, 30 + easeOutCubic(rp) * 66, 0, 0, Math.PI * 2);
@@ -604,7 +625,9 @@ export function drawEntryEffectFront(
     for (let i = 0; i < 4; i++) {
       const sy = elephantY + (i - 1.5) * 14;
       const sx = elephantX - 18 - p * (34 + i * 12);
-      ctx.strokeStyle = i % 2 === 0 ? '#22D3EE' : '#A855F7';
+      ctx.strokeStyle = isDiamond
+        ? i % 2 === 0 ? '#E0F2FE' : '#38BDF8'
+        : i % 2 === 0 ? '#22D3EE' : '#A855F7';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(sx, sy);

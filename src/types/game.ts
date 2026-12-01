@@ -220,14 +220,65 @@ export interface ProfileCustomizationItem {
   name: string;
   description: string;
   rarity: Rarity;
-  cost: number; // 0 if free/pass/level/achievement exclusive
-  unlockSource?: 'default' | 'shop' | 'level' | 'battlepass' | 'achievement';
+  cost: number; // 0 if free/pass/level/achievement/league/trophy/streak exclusive
+  unlockSource?:
+    | 'default'
+    | 'shop'
+    | 'level'
+    | 'battlepass'
+    | 'achievement'
+    | 'league'
+    | 'trophy_road'
+    | 'streak';
   unlockLevelReq?: number;
   previewColor: string;
   accentColor?: string;
   gradient?: string;
   animated?: boolean;
   badgeIcon?: string;
+}
+
+export type LeagueTierId =
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
+  | 'diamond'
+  | 'master'
+  | 'legend';
+
+export interface SeasonLeagueArchive {
+  seasonNumber: number;
+  seasonName: string;
+  highestLeague: LeagueTierId;
+  peakPoints: number;
+  endedAtMs: number;
+}
+
+export interface SeasonLeagueState {
+  seasonNumber: number;
+  leaguePoints: number;
+  highestLeagueReached: LeagueTierId;
+  peakPoints: number;
+  claimedTiers: LeagueTierId[];
+  matchesPlayed: number;
+  archives: SeasonLeagueArchive[];
+}
+
+export interface WinStreakState {
+  currentStreak: number;
+  bestStreak: number;
+  totalWins: number;
+  totalLosses: number;
+  lastRunOutcome: 'win' | 'loss' | 'none';
+  lastRunAtMs: number;
+  claimedMilestones: number[];
+}
+
+export interface TrophyRoadState {
+  trophies: number;
+  highestRunScore: number;
+  claimedNodes: number[];
 }
 
 export interface ProfileCustomizationState {
