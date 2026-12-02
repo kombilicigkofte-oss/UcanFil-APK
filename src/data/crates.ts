@@ -96,12 +96,12 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
   },
   mythic: {
     id: 'mythic',
-    name: 'Mitik Kasa',
+    name: 'Kırmızı Mitik Kasa',
     unitCost: 1100,
     dropsPerOpen: 3,
     duplicateRefundPerSlot: 100,
-    badgeText: "3'lü + Garantili Mitik",
-    description: 'Tek açılışta 3 eşya + en az 1 garantili Mitik kozmetik çıkarır!',
+    badgeText: '15 Kırmızı Kasa Özel + 3 Eşya!',
+    description: 'Tek açılışta 3 eşya! Sadece bu kırmızı kutudan çıkan 15 özel efsanevi & mitik eşyayı düşürür!',
   },
 };
 

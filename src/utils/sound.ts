@@ -785,7 +785,13 @@ class SoundEngine {
 
   public playEntryAnimation(entryId: string) {
     this.safePlay((ctx, now, dest) => {
-      if (entryId === 'ea_bp_prem_47') {
+      if (
+        entryId === 'ea_bp_prem_47' ||
+        entryId === 'ea_trophy_legend' ||
+        entryId === 'ea_league_legend' ||
+        entryId === 'ea_trophy_eternal' ||
+        entryId === 'ea_shop_cosmic_rift'
+      ) {
         // Dimensional imperial portal swell + prismatic arpeggio
         const swell = ctx.createOscillator();
         const swellGain = ctx.createGain();
@@ -822,7 +828,7 @@ class SoundEngine {
         return;
       }
 
-      if (entryId === 'ea_bp_prem_30') {
+      if (entryId === 'ea_bp_prem_30' || entryId === 'ea_shop_crimson_inferno') {
         // Blazing meteor drop + deep impact sub boom
         const drop = ctx.createOscillator();
         const dropGain = ctx.createGain();
@@ -866,7 +872,11 @@ class SoundEngine {
         return;
       }
 
-      if (entryId === 'ea_bp_prem_15') {
+      if (
+        entryId === 'ea_bp_prem_15' ||
+        entryId === 'ea_league_diamond' ||
+        entryId === 'ea_league_master'
+      ) {
         // Cyber hologram warp sweep + dual sci-fi ping
         const warp = ctx.createOscillator();
         const warpGain = ctx.createGain();
@@ -927,9 +937,12 @@ class SoundEngine {
         return;
       }
 
-      if (entryId === 'ea_cloud_burst') {
-        // Energetic golden cyclone chime
-        [440, 554.37, 659.25, 880].forEach((freq, i) => {
+      if (entryId === 'ea_cloud_burst' || entryId === 'ea_shop_sakura_wind') {
+        // Energetic golden cyclone / sakura wind chime
+        const notes = entryId === 'ea_shop_sakura_wind'
+          ? [523.25, 659.25, 783.99, 1046.5]
+          : [440, 554.37, 659.25, 880];
+        notes.forEach((freq, i) => {
           const osc = ctx.createOscillator();
           const g = ctx.createGain();
           osc.type = 'triangle';

@@ -13,9 +13,11 @@ import {
   Lock,
   Medal,
   Package,
+  Rocket,
   Shield,
   Sparkles,
   Star,
+  Sun,
   Swords,
   Trophy,
   X,
@@ -46,13 +48,16 @@ import {
 } from '../data/trophyRoad';
 import {
   BattlePassServerSeason,
+  BodyType,
   CrateTier,
+  EquippedCosmetics,
   LeagueTierId,
   Rarity,
   SeasonLeagueState,
   TrophyRoadState,
   WinStreakState,
 } from '../types/game';
+import CompetitiveRewardPreviewModal, { PreviewRewardTarget } from './CompetitiveRewardPreviewModal';
 import { CosmeticItemCanvas } from './CosmeticPreviewCanvas';
 import EntryAnimationPreview from './EntryAnimationPreview';
 import ProfileFrameAvatar from './ProfileFrameAvatar';
@@ -74,6 +79,12 @@ interface CompetitiveHubModalProps {
   onClaimAllStreakMilestones: () => void;
   onClaimTrophyNode: (nodeNumber: number) => void;
   onClaimAllTrophyNodes: () => void;
+  bodyType?: BodyType;
+  equipped?: EquippedCosmetics;
+  displayName?: string;
+  unlockedIds?: string[];
+  unlockedProfileIds?: string[];
+  unlockedNameColors?: string[];
 }
 
 const RARITY_BORDER: Record<Rarity, string> = {
@@ -92,12 +103,12 @@ const RARITY_TEXT: Record<Rarity, string> = {
   mythic: 'text-rose-300',
 };
 
-const TROPHY_SEGMENTS: Array<{ key: number; label: string; min: number; max: number }> = [
-  { key: 0, label: '1 - 40', min: 1, max: 40 },
-  { key: 1, label: '41 - 80', min: 41, max: 80 },
-  { key: 2, label: '81 - 120', min: 81, max: 120 },
-  { key: 3, label: '121 - 160', min: 121, max: 160 },
-  { key: 4, label: '161 - 200', min: 161, max: 200 },
+const TROPHY_ERAS: Array<{ key: number; label: string; min: number; max: number }> = [
+  { key: 0, label: '1 - 200', min: 1, max: 200 },
+  { key: 1, label: '201 - 400', min: 201, max: 400 },
+  { key: 2, label: '401 - 600', min: 401, max: 600 },
+  { key: 3, label: '601 - 800', min: 601, max: 800 },
+  { key: 4, label: '801 - 1000', min: 801, max: 1000 },
 ];
 
 function formatCountdown(ms: number): string {
@@ -198,7 +209,19 @@ function RewardMiniPreview({
                     ? Medal
                     : prof.badgeIcon === 'eye'
                       ? Eye
-                      : Award;
+                      : prof.badgeIcon === 'flame'
+                        ? Flame
+                        : prof.badgeIcon === 'rocket'
+                          ? Rocket
+                          : prof.badgeIcon === 'sun'
+                            ? Sun
+                            : prof.badgeIcon === 'trophy'
+                              ? Trophy
+                              : prof.badgeIcon === 'zap'
+                                ? Zap
+                                : prof.badgeIcon === 'crown'
+                                  ? Crown
+                                  : Award;
       return (
         <div
           className="w-11 h-11 rounded-xl bg-slate-950 border flex flex-col items-center justify-center shrink-0"
@@ -292,10 +315,29 @@ export default function CompetitiveHubModal({
   onClaimAllStreakMilestones,
   onClaimTrophyNode,
   onClaimAllTrophyNodes,
+  bodyType = 'normal',
+  equipped = {
+    hat: 'hat_none',
+    glasses: 'glasses_none',
+    skin: 'skin_classic',
+    trail: 'trail_none',
+    suit: 'suit_none',
+    pet: 'pet_none',
+  },
+  displayName = 'Oyuncu',
+  unlockedIds = [],
+  unlockedProfileIds = [],
+  unlockedNameColors = [],
 }: CompetitiveHubModalProps) {
   const [activeTab, setActiveTab] = useState<CompetitiveHubTab>(initialTab);
-  const [trophySegment, setTrophySegment] = useState<number>(0);
+  const [trophyEra, setTrophyEra] = useState<number>(0);
+  const [trophySub, setTrophySub] = useState<number>(0);
   const [onlyClaimableTrophies, setOnlyClaimableTrophies] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState<PreviewRewardTarget | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) setPreviewTarget(null);
+  }, [isOpen]);
 
   const trophySummary = useMemo(() => getTrophyRoadSummary(trophyRoad), [trophyRoad]);
 
@@ -307,11 +349,10 @@ export default function CompetitiveHubModal({
   useEffect(() => {
     if (!isOpen) return;
     const focusNode = trophySummary.nextNode?.node ?? TROPHY_ROAD_TOTAL_NODES;
-    const segIdx = Math.min(
-      TROPHY_SEGMENTS.length - 1,
-      Math.max(0, Math.floor((focusNode - 1) / 40))
-    );
-    setTrophySegment(segIdx);
+    const eraIdx = Math.min(TROPHY_ERAS.length - 1, Math.max(0, Math.floor((focusNode - 1) / 200)));
+    const subIdx = Math.min(3, Math.max(0, Math.floor(((focusNode - 1) % 200) / 50)));
+    setTrophyEra(eraIdx);
+    setTrophySub(subIdx);
   }, [isOpen, trophySummary.nextNode]);
 
   const seasonTheme = useMemo(
@@ -357,16 +398,33 @@ export default function CompetitiveHubModal({
     [trophyRoad.claimedNodes]
   );
 
-  const segmentReadyCounts = useMemo(() => {
-    const counts = TROPHY_SEGMENTS.map(() => 0);
+  const eraReadyCounts = useMemo(() => {
+    const counts = TROPHY_ERAS.map(() => 0);
     for (const node of TROPHY_ROAD_NODES) {
       if (trophyRoad.trophies >= node.requiredTrophies && !claimedTrophySet.has(node.node)) {
-        const idx = Math.min(TROPHY_SEGMENTS.length - 1, Math.floor((node.node - 1) / 40));
+        const idx = Math.min(TROPHY_ERAS.length - 1, Math.floor((node.node - 1) / 200));
         counts[idx] += 1;
       }
     }
     return counts;
   }, [trophyRoad.trophies, claimedTrophySet]);
+
+  const subReadyCounts = useMemo(() => {
+    const counts = [0, 0, 0, 0];
+    const era = TROPHY_ERAS[trophyEra] || TROPHY_ERAS[0];
+    for (const node of TROPHY_ROAD_NODES) {
+      if (
+        node.node >= era.min &&
+        node.node <= era.max &&
+        trophyRoad.trophies >= node.requiredTrophies &&
+        !claimedTrophySet.has(node.node)
+      ) {
+        const subIdx = Math.min(3, Math.max(0, Math.floor((node.node - era.min) / 50)));
+        counts[subIdx] += 1;
+      }
+    }
+    return counts;
+  }, [trophyEra, trophyRoad.trophies, claimedTrophySet]);
 
   const visibleTrophyNodes = useMemo<TrophyRoadNode[]>(() => {
     if (onlyClaimableTrophies) {
@@ -374,16 +432,42 @@ export default function CompetitiveHubModal({
         (n) => trophyRoad.trophies >= n.requiredTrophies && !claimedTrophySet.has(n.node)
       );
     }
-    const seg = TROPHY_SEGMENTS[trophySegment] || TROPHY_SEGMENTS[0];
-    return TROPHY_ROAD_NODES.filter((n) => n.node >= seg.min && n.node <= seg.max);
-  }, [onlyClaimableTrophies, trophySegment, trophyRoad.trophies, claimedTrophySet]);
+    const era = TROPHY_ERAS[trophyEra] || TROPHY_ERAS[0];
+    const min = era.min + trophySub * 50;
+    const max = Math.min(era.max, min + 49);
+    return TROPHY_ROAD_NODES.filter((n) => n.node >= min && n.node <= max);
+  }, [onlyClaimableTrophies, trophyEra, trophySub, trophyRoad.trophies, claimedTrophySet]);
 
   if (!isOpen) return null;
 
-  const renderLeagueRewardChip = (reward: LeagueRewardGrant, idx: number) => (
-    <div
+  const renderLeagueRewardChip = (
+    reward: LeagueRewardGrant,
+    idx: number,
+    tierMeta: {
+      tierName: string;
+      tierId: LeagueTierId;
+      unlocked: boolean;
+      claimed: boolean;
+    }
+  ) => (
+    <button
       key={`${reward.label}_${idx}`}
-      className={`flex items-center gap-2 px-2 py-1.5 rounded-xl border ${RARITY_BORDER[reward.rarity]}`}
+      type="button"
+      onClick={() =>
+        setPreviewTarget({
+          kind: reward.type,
+          label: reward.label,
+          sourceLabel: tierMeta.tierName,
+          rarity: reward.rarity,
+          itemId: reward.itemId,
+          crateTier: reward.crateTier,
+          amount: reward.amount,
+          canClaim: tierMeta.unlocked,
+          isClaimed: tierMeta.claimed,
+          onClaim: () => onClaimLeagueTier(tierMeta.tierId),
+        })
+      }
+      className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-xl border transition-all hover:brightness-110 hover:border-sky-400/70 cursor-pointer group ${RARITY_BORDER[reward.rarity]}`}
     >
       <RewardMiniPreview
         kind={reward.type}
@@ -405,7 +489,8 @@ export default function CompetitiveHubModal({
                   : 'Standart'}
         </div>
       </div>
-    </div>
+      <Eye className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-300 shrink-0 transition-colors" />
+    </button>
   );
 
   return (
@@ -428,7 +513,7 @@ export default function CompetitiveHubModal({
                 Rekabetçi Arenası
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
-                Sezon Ligleri · Seri Rekor · 200 Basamaklı Kupa Yolu
+                Sezon Ligleri · Seri Rekor · {TROPHY_ROAD_TOTAL_NODES} Basamaklı Kupa Yolu
               </p>
             </div>
           </div>
@@ -652,7 +737,14 @@ export default function CompetitiveHubModal({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {tier.rewards.map((rw, idx) => renderLeagueRewardChip(rw, idx))}
+                        {tier.rewards.map((rw, idx) =>
+                          renderLeagueRewardChip(rw, idx, {
+                            tierName: tier.name,
+                            tierId: tier.id,
+                            unlocked,
+                            claimed,
+                          })
+                        )}
                       </div>
                     </div>
                   );
@@ -786,14 +878,30 @@ export default function CompetitiveHubModal({
                             : 'bg-slate-900/80 border-slate-800'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewTarget({
+                            kind: previewKind,
+                            label: ms.label,
+                            sourceLabel: `Seri Rekor (${ms.targetStreak} Seri)`,
+                            rarity: ms.rarity,
+                            itemId: previewId,
+                            crateTier: ms.crateTier,
+                            canClaim: unlocked,
+                            isClaimed: claimed,
+                            onClaim: () => onClaimStreakMilestone(ms.targetStreak),
+                          })
+                        }
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                      >
                         <RewardMiniPreview
                           kind={previewKind}
                           itemId={previewId}
                           crateTier={ms.crateTier}
                           rarity={ms.rarity}
                         />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span className="text-xs font-black font-mono-num text-orange-300">
                               {ms.targetStreak} Seri
@@ -805,7 +913,8 @@ export default function CompetitiveHubModal({
                           </div>
                           <div className="text-[11px] text-slate-300 truncate">{ms.label}</div>
                         </div>
-                      </div>
+                        <Eye className="w-3.5 h-3.5 text-slate-500 group-hover:text-orange-300 shrink-0" />
+                      </button>
 
                       {claimed ? (
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-[11px] font-extrabold shrink-0">
@@ -868,12 +977,16 @@ export default function CompetitiveHubModal({
                       onClick={() => {
                         setOnlyClaimableTrophies(false);
                         const focusNode = trophySummary.nextNode?.node ?? TROPHY_ROAD_TOTAL_NODES;
-                        setTrophySegment(
-                          Math.min(
-                            TROPHY_SEGMENTS.length - 1,
-                            Math.max(0, Math.floor((focusNode - 1) / 40))
-                          )
+                        const eraIdx = Math.min(
+                          TROPHY_ERAS.length - 1,
+                          Math.max(0, Math.floor((focusNode - 1) / 200))
                         );
+                        const subIdx = Math.min(
+                          3,
+                          Math.max(0, Math.floor(((focusNode - 1) % 200) / 50))
+                        );
+                        setTrophyEra(eraIdx);
+                        setTrophySub(subIdx);
                       }}
                       className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
@@ -888,12 +1001,12 @@ export default function CompetitiveHubModal({
                     <span className="text-slate-200">
                       {trophySummary.nextNode
                         ? `Sonraki Ödül #${trophySummary.nextNode.node}: ${trophySummary.nextNode.label}`
-                        : '200 Basamağın Tamamı Açıldı!'}
+                        : `${TROPHY_ROAD_TOTAL_NODES} Basamağın Tamamı Açıldı!`}
                     </span>
                     <span className="font-mono-num text-amber-300 shrink-0 ml-2">
                       {trophySummary.nextNode
                         ? `${trophyRoad.trophies.toLocaleString('tr-TR')} / ${trophySummary.nextNode.requiredTrophies.toLocaleString('tr-TR')}`
-                        : '200 / 200'}
+                        : `${TROPHY_ROAD_TOTAL_NODES} / ${TROPHY_ROAD_TOTAL_NODES}`}
                     </span>
                   </div>
                   <div className="h-2.5 rounded-full bg-slate-950/85 border border-white/10 overflow-hidden">
@@ -905,53 +1018,89 @@ export default function CompetitiveHubModal({
                 </div>
 
                 <div className="text-[11px] text-slate-200 bg-slate-950/55 border border-white/10 rounded-xl px-3 py-2">
-                  Sadece skorla ilerlersin! Her oyunda geçtiğin skor doğrudan kupa sayına eklenir ve 200 ödüllü yolu açar.
+                  Sadece skorla ilerlersin! Her oyunda geçtiğin skor doğrudan kupa sayına eklenir ve {TROPHY_ROAD_TOTAL_NODES} ödüllü dev yolu açar.
                 </div>
               </div>
 
-              {/* Segment Filters */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {TROPHY_SEGMENTS.map((seg, idx) => {
-                  const readyInSeg = segmentReadyCounts[idx] || 0;
-                  const active = !onlyClaimableTrophies && trophySegment === idx;
-                  return (
-                    <button
-                      key={seg.key}
-                      type="button"
-                      onClick={() => {
-                        setOnlyClaimableTrophies(false);
-                        setTrophySegment(idx);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                        active
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70'
-                      }`}
-                    >
-                      <span className="font-mono-num">{seg.label}</span>
-                      {readyInSeg > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-mono-num">
-                          {readyInSeg}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              {/* 5 Era + 50-Node Sub-Chapter Filters */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {TROPHY_ERAS.map((era, idx) => {
+                    const readyInEra = eraReadyCounts[idx] || 0;
+                    const active = !onlyClaimableTrophies && trophyEra === idx;
+                    return (
+                      <button
+                        key={era.key}
+                        type="button"
+                        onClick={() => {
+                          setOnlyClaimableTrophies(false);
+                          setTrophyEra(idx);
+                          setTrophySub(0);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70'
+                        }`}
+                      >
+                        <span className="font-mono-num">{era.label}</span>
+                        {readyInEra > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-mono-num">
+                            {readyInEra}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
 
-                <button
-                  type="button"
-                  onClick={() => setOnlyClaimableTrophies((prev) => !prev)}
-                  className={`ml-auto px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors whitespace-nowrap border ${
-                    onlyClaimableTrophies
-                      ? 'bg-emerald-400 text-slate-950 border-emerald-300'
-                      : 'bg-slate-800 text-emerald-300 border-emerald-500/40 hover:bg-slate-700'
-                  }`}
-                >
-                  Hazır Ödüller ({trophySummary.claimableCount})
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setOnlyClaimableTrophies((prev) => !prev)}
+                    className={`ml-auto px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors whitespace-nowrap border ${
+                      onlyClaimableTrophies
+                        ? 'bg-emerald-400 text-slate-950 border-emerald-300'
+                        : 'bg-slate-800 text-emerald-300 border-emerald-500/40 hover:bg-slate-700'
+                    }`}
+                  >
+                    Hazır Ödüller ({trophySummary.claimableCount})
+                  </button>
+                </div>
+
+                {!onlyClaimableTrophies && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[0, 1, 2, 3].map((subIdx) => {
+                      const era = TROPHY_ERAS[trophyEra] || TROPHY_ERAS[0];
+                      const min = era.min + subIdx * 50;
+                      const max = Math.min(era.max, min + 49);
+                      const readyInSub = subReadyCounts[subIdx] || 0;
+                      const active = trophySub === subIdx;
+                      return (
+                        <button
+                          key={`${era.key}-sub-${subIdx}`}
+                          type="button"
+                          onClick={() => setTrophySub(subIdx)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-sky-400 text-slate-950'
+                              : 'bg-slate-800/75 text-slate-300 hover:text-white border border-slate-700/70'
+                          }`}
+                        >
+                          <span className="font-mono-num">
+                            {min} - {max}
+                          </span>
+                          {readyInSub > 0 && (
+                            <span className="px-1 py-0.2 rounded-full bg-rose-500 text-white text-[9px] font-mono-num">
+                              {readyInSub}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* 200-Node Grid */}
+              {/* 1000-Node Grid */}
               {visibleTrophyNodes.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-400">
                   Şu an alınmayı bekleyen hazır kupa ödülü yok. Oyna ve skor topla!
@@ -975,14 +1124,31 @@ export default function CompetitiveHubModal({
                                 : 'bg-slate-900/80 border-slate-800'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewTarget({
+                              kind: node.kind,
+                              label: node.label,
+                              sourceLabel: `Kupa Yolu #${node.node} (${node.requiredTrophies.toLocaleString('tr-TR')} Kupa)`,
+                              rarity: node.rarity,
+                              itemId: node.itemId,
+                              crateTier: node.crateTier,
+                              amount: node.amount,
+                              canClaim: unlocked,
+                              isClaimed: claimed,
+                              onClaim: () => onClaimTrophyNode(node.node),
+                            })
+                          }
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                        >
                           <RewardMiniPreview
                             kind={node.kind}
                             itemId={node.itemId}
                             crateTier={node.crateTier}
                             rarity={node.rarity}
                           />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 text-[11px]">
                               <span className="font-mono-num font-black text-amber-300">
                                 #{node.node}
@@ -999,7 +1165,13 @@ export default function CompetitiveHubModal({
                               {node.label}
                             </div>
                           </div>
-                        </div>
+                          {(node.kind === 'cosmetic' ||
+                            node.kind === 'profile_item' ||
+                            node.kind === 'name_color' ||
+                            node.kind === 'crate') && (
+                            <Eye className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-300 shrink-0 transition-colors" />
+                          )}
+                        </button>
 
                         {claimed ? (
                           <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-[11px] font-extrabold shrink-0">
@@ -1027,6 +1199,17 @@ export default function CompetitiveHubModal({
             </>
           )}
         </div>
+
+        <CompetitiveRewardPreviewModal
+          target={previewTarget}
+          onClose={() => setPreviewTarget(null)}
+          bodyType={bodyType}
+          equipped={equipped}
+          displayName={displayName}
+          unlockedIds={unlockedIds}
+          unlockedProfileIds={unlockedProfileIds}
+          unlockedNameColors={unlockedNameColors}
+        />
       </div>
     </div>
   );

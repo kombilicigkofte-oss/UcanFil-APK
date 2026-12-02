@@ -49,6 +49,9 @@ export interface CosmeticItem {
   secretQuestOnly?: boolean;
   secretQuestId?: string;
   secretHint?: string;
+  redCrateOnly?: boolean;
+  leagueOnly?: boolean;
+  trophyRoadOnly?: boolean;
 }
 
 export interface EquippedCosmetics {
@@ -638,4 +641,38 @@ export interface EntryEffectState {
   duration: number;
   driftSpeed?: number;
 }
+
+export type DynamicWeatherType =
+  | 'clear'
+  | 'sunset_glow'
+  | 'rain_storm'
+  | 'starry_night'
+  | 'meteor_shower';
+
+export type DailyArenaMode = 'none' | 'daily_boss' | 'time_attack';
+
+export interface DailyArenaState {
+  dateKey: string;
+  bestTimeAttackScore: number;
+  claimedTimeAttackTiers: number[];
+  dailyBossDefeated: boolean;
+  bestBossClearMs: number;
+  totalBossWins: number;
+  totalTimeAttackRuns: number;
+}
+
+export interface PlayerGiftRecord {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  toUid: string;
+  toName: string;
+  giftType: 'crate' | 'peanuts';
+  crateTier?: CrateTier;
+  amount: number;
+  message: string;
+  status: 'pending' | 'claimed';
+  createdAtMs: number;
+}
+
 

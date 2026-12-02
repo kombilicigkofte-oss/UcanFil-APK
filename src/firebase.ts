@@ -15,6 +15,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import {
@@ -24,6 +25,8 @@ import {
   BattlePassState,
   BodyType,
   CrateInventoryState,
+  CrateTier,
+  DailyArenaState,
   DailyLoginState,
   Difficulty,
   EquippedCosmetics,
@@ -32,6 +35,7 @@ import {
   GameUser,
   LeaderboardEntry,
   LeveledLeaderboardEntry,
+  PlayerGiftRecord,
   ProfileCustomizationState,
   SavedCharacterPreset,
   SeasonLeagueState,
@@ -43,6 +47,7 @@ import {
 import { sanitizeSeasonLeagueState } from './data/seasonLeagues';
 import { sanitizeWinStreakState } from './data/winStreak';
 import { sanitizeTrophyRoadState } from './data/trophyRoad';
+import { sanitizeDailyArenaState } from './data/dailyArena';
 import {
   BATTLE_PASS_PREMIUM_COST,
   BATTLE_PASS_SEASON_DAYS,
@@ -685,6 +690,8 @@ export interface CloudUserProgress {
   seasonLeague?: SeasonLeagueState;
   winStreak?: WinStreakState;
   trophyRoad?: TrophyRoadState;
+  dailyArena?: DailyArenaState;
+  dynamicWeatherEnabled?: boolean;
   updatedAtMs?: number;
 }
 
@@ -822,7 +829,7 @@ function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProg
     bestClassic: Math.max(0, Math.min(999999, Math.floor(Number(data.bestClassic) || 0))),
     bestTurbo: Math.max(0, Math.min(999999, Math.floor(Number(data.bestTurbo) || 0))),
     unlockedNameColors: Array.isArray(data.unlockedNameColors)
-      ? data.unlockedNameColors.slice(0, 120).map((x) => String(x).slice(0, 40))
+      ? data.unlockedNameColors.slice(0, 200).map((x) => String(x).slice(0, 40))
       : ['name_default'],
     equippedNameColor:
       typeof data.equippedNameColor === 'string'
@@ -911,7 +918,7 @@ function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProg
       : [],
     profileCustomization: sanitizeProfileCustomization(data.profileCustomization),
     unlockedProfileIds: Array.isArray(data.unlockedProfileIds)
-      ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 260)
+      ? Array.from(new Set([...DEFAULT_UNLOCKED_PROFILE_IDS, ...data.unlockedProfileIds.map((x) => String(x).slice(0, 40))])).slice(0, 500)
       : [...DEFAULT_UNLOCKED_PROFILE_IDS],
     battlePass: sanitizeBattlePassState(data.battlePass),
     friends: Array.isArray(data.friends)
@@ -929,6 +936,8 @@ function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProg
     seasonLeague: sanitizeSeasonLeagueState(data.seasonLeague, sanitizeBattlePassState(data.battlePass).seasonNumber),
     winStreak: sanitizeWinStreakState(data.winStreak),
     trophyRoad: sanitizeTrophyRoadState(data.trophyRoad),
+    dailyArena: sanitizeDailyArenaState(data.dailyArena),
+    dynamicWeatherEnabled: data.dynamicWeatherEnabled !== false,
     updatedAtMs,
   };
 }
@@ -1009,7 +1018,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       'name_default',
       ...(progress.unlockedNameColors || []).map((id) => String(id).slice(0, 40)),
     ])
-  ).slice(0, 120);
+  ).slice(0, 200);
   const safeEquippedNameColor = (progress.equippedNameColor || 'name_default').slice(0, 40);
   const safeLeveledEquipped = progress.leveledEquipped || progress.equipped;
   const safeLeveledNameColor = (
@@ -1033,7 +1042,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       ...DEFAULT_UNLOCKED_PROFILE_IDS,
       ...(progress.unlockedProfileIds || []).map((id) => String(id).slice(0, 40)),
     ])
-  ).slice(0, 260);
+  ).slice(0, 500);
   const safeBattlePass = sanitizeBattlePassState(progress.battlePass);
   const safeFriends = (progress.friends || [])
     .slice(0, 50)
@@ -1049,6 +1058,7 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
   const safeSeasonLeague = sanitizeSeasonLeagueState(progress.seasonLeague, safeBattlePass.seasonNumber);
   const safeWinStreak = sanitizeWinStreakState(progress.winStreak);
   const safeTrophyRoad = sanitizeTrophyRoadState(progress.trophyRoad);
+  const safeDailyArena = sanitizeDailyArenaState(progress.dailyArena);
 
   try {
     await setDoc(doc(db, 'users', uid), {
@@ -1146,6 +1156,8 @@ async function writeCloudUserProgressDoc(uid: string, progress: CloudUserProgres
       seasonLeague: safeSeasonLeague,
       winStreak: safeWinStreak,
       trophyRoad: safeTrophyRoad,
+      dailyArena: safeDailyArena,
+      dynamicWeatherEnabled: progress.dynamicWeatherEnabled !== false,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -2359,4 +2371,160 @@ export function subscribeLeveledLeaderboard(
     }
   );
 }
+
+const VALID_CRATE_TIERS: CrateTier[] = [
+  'standard',
+  'epic',
+  'mythic',
+  'outfit',
+  'leveled_outfit',
+  'special',
+  'toon_chaos',
+  'toon_pet',
+  'toon_costume',
+];
+
+export async function sendPlayerGift(params: {
+  fromUser: GameUser;
+  fromDisplayName: string;
+  toUid: string;
+  toDisplayName: string;
+  giftType: 'crate' | 'peanuts';
+  crateTier?: CrateTier;
+  amount: number;
+  message?: string;
+}): Promise<PlayerGiftRecord> {
+  const fromUid = params.fromUser.uid;
+  const toUid = String(params.toUid || '').trim();
+  if (!toUid || toUid === fromUid) {
+    throw new Error('Kendine hediye gönderemezsin!');
+  }
+
+  const cleanFromName = sanitizeFallbackName(
+    params.fromDisplayName || params.fromUser.displayName || 'Oyuncu',
+    { allowReservedCreatorNames: isUserCreator(params.fromUser) }
+  );
+  const cleanToName = sanitizeFallbackName(params.toDisplayName || 'Oyuncu', {
+    allowReservedCreatorNames: true,
+  });
+  const safeMsg = String(params.message || 'İyi uçuşlar!')
+    .trim()
+    .slice(0, 80);
+
+  const safeAmount =
+    params.giftType === 'peanuts'
+      ? Math.max(10, Math.min(2500, Math.floor(params.amount || 10)))
+      : Math.max(1, Math.min(5, Math.floor(params.amount || 1)));
+  const safeCrateTier: CrateTier | undefined =
+    params.giftType === 'crate'
+      ? VALID_CRATE_TIERS.includes(params.crateTier as CrateTier)
+        ? params.crateTier
+        : 'standard'
+      : undefined;
+
+  const giftId = `gift_${Date.now().toString(36)}_${generateSaltHex(4)}`;
+  const path = `player_gifts/${giftId}`;
+
+  try {
+    await setDoc(doc(db, 'player_gifts', giftId), {
+      id: giftId,
+      fromUid,
+      fromName: cleanFromName,
+      toUid,
+      toName: cleanToName,
+      giftType: params.giftType,
+      ...(safeCrateTier ? { crateTier: safeCrateTier } : {}),
+      amount: safeAmount,
+      message: safeMsg || 'İyi uçuşlar!',
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: giftId,
+      fromUid,
+      fromName: cleanFromName,
+      toUid,
+      toName: cleanToName,
+      giftType: params.giftType,
+      crateTier: safeCrateTier,
+      amount: safeAmount,
+      message: safeMsg || 'İyi uçuşlar!',
+      status: 'pending',
+      createdAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+    throw error;
+  }
+}
+
+export function subscribeIncomingPlayerGifts(
+  toUid: string,
+  onData: (gifts: PlayerGiftRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'player_gifts';
+  const q = query(collection(db, 'player_gifts'), where('toUid', '==', toUid), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: PlayerGiftRecord[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const createdMs =
+            data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+          const rawTier = String(data.crateTier || '');
+          const crateTier = VALID_CRATE_TIERS.includes(rawTier as CrateTier)
+            ? (rawTier as CrateTier)
+            : undefined;
+          return {
+            id: String(data.id || d.id),
+            fromUid: String(data.fromUid || ''),
+            fromName: String(data.fromName || 'Oyuncu'),
+            toUid: String(data.toUid || ''),
+            toName: String(data.toName || 'Oyuncu'),
+            giftType: data.giftType === 'crate' ? ('crate' as const) : ('peanuts' as const),
+            crateTier,
+            amount: Math.max(1, Math.floor(Number(data.amount) || 1)),
+            message: String(data.message || ''),
+            status: data.status === 'claimed' ? ('claimed' as const) : ('pending' as const),
+            createdAtMs: createdMs,
+          };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+export async function claimPlayerGiftDoc(giftId: string): Promise<void> {
+  const path = `player_gifts/${giftId}`;
+  try {
+    await updateDoc(doc(db, 'player_gifts', giftId), {
+      status: 'claimed',
+      claimedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteClaimedPlayerGiftDoc(giftId: string): Promise<void> {
+  const path = `player_gifts/${giftId}`;
+  try {
+    await deleteDoc(doc(db, 'player_gifts', giftId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

@@ -2526,12 +2526,12 @@ export default function Shop3DShowcase({
             <div key={`showcase-section-${section}`} className="flex flex-col gap-3 animate-dolap-tab">
               {section === 'special_suit' && (
                 <div className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-rose-950/60 to-amber-950/55 border border-fuchsia-400/55 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
+                      <div className="min-w-0">
                     <div className="text-[11px] font-extrabold text-fuchsia-200">
                       Özel &amp; Nadir Kostümler
                     </div>
                     <div className="text-[10px] text-slate-300 truncate">
-                      Sadece 3D vitrin incelemesi! Satın alma 2D Dolap veya Kutulardan yapılır.
+                      3D Vitrinden inceleyip satın alabilir veya Kırmızı / Özel Kasalardan çıkarabilirsin!
                     </div>
                   </div>
                 </div>
@@ -2607,18 +2607,30 @@ export default function Shop3DShowcase({
                               ? 'text-purple-300'
                               : unlocked
                                 ? 'text-emerald-300'
-                                : item.dropOnly
+                                : item.redCrateOnly
                                   ? 'text-rose-300'
-                                  : 'text-slate-400'
+                                  : item.leagueOnly
+                                    ? 'text-amber-300'
+                                    : item.trophyRoadOnly
+                                      ? 'text-yellow-300'
+                                      : item.dropOnly
+                                        ? 'text-rose-300'
+                                        : 'text-cyan-300'
                           }`}
                         >
                           {eq
                             ? 'Takılı'
                             : unlocked
                               ? 'Açık'
-                              : item.dropOnly
-                                ? 'Kutu'
-                                : `2D · ${item.cost}F`}
+                              : item.redCrateOnly
+                                ? 'Kırmızı'
+                                : item.leagueOnly
+                                  ? 'Lig'
+                                  : item.trophyRoadOnly
+                                    ? 'Kupa'
+                                    : item.dropOnly
+                                      ? 'Kutu'
+                                      : `${item.cost}F`}
                         </span>
                       </div>
                     </button>
@@ -2639,9 +2651,15 @@ export default function Shop3DShowcase({
                       ? active.dropRateLabel || 'Sadece Kutudan Çıkar'
                       : isUnlocked
                         ? `${rarityMeta.label} · 3D İnceleme`
-                        : isDropOnly
-                          ? `${rarityMeta.label} · Yalnızca Kutulardan Çıkar`
-                          : `${rarityMeta.label} · 3D Vitrinden Alınamaz (2D Dolap: ${active.cost}F)`}
+                        : active.redCrateOnly
+                          ? `${rarityMeta.label} · Yalnızca Kırmızı Mitik Kasadan Çıkar`
+                          : active.leagueOnly
+                            ? `${rarityMeta.label} · ${active.dropRateLabel || 'Sezon Ligi Ödülü'}`
+                            : active.trophyRoadOnly
+                              ? `${rarityMeta.label} · ${active.dropRateLabel || 'Kupa Yolu Ödülü'}`
+                              : isDropOnly
+                                ? `${rarityMeta.label} · ${active.dropRateLabel || 'Yalnızca Kutulardan Çıkar'}`
+                                : `${rarityMeta.label} · ${active.cost.toLocaleString('tr-TR')} Fıstık`}
                   </div>
                 </div>
 
@@ -2668,6 +2686,24 @@ export default function Shop3DShowcase({
                       <span>Kuşan</span>
                     )}
                   </button>
+                ) : active.redCrateOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCrate('mythic');
+                      setSection('crates');
+                      setIsChestOpen(false);
+                    }}
+                    className="px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/65 text-rose-100 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    <span>Kırmızı Kasaya Git</span>
+                  </button>
+                ) : active.leagueOnly || active.trophyRoadOnly ? (
+                  <div className="px-3 py-2 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 bg-slate-900/90 border border-amber-400/45 text-amber-200 whitespace-nowrap">
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{active.leagueOnly ? 'Lig Ödülü' : 'Kupa Ödülü'}</span>
+                  </div>
                 ) : isDropOnly ? (
                   <button
                     type="button"
@@ -2681,10 +2717,28 @@ export default function Shop3DShowcase({
                     <span>Kutulara Git</span>
                   </button>
                 ) : (
-                  <div className="px-3 py-2 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 bg-slate-900/90 border border-slate-700 text-slate-300 whitespace-nowrap">
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
-                    <span>2D Dolaptan Al</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectOrBuyCosmetic(active)}
+                    disabled={
+                      peanutBank < active.cost ||
+                      Boolean(active.leveledOnly && gameMode !== 'leveled')
+                    }
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold font-mono-num inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap ${
+                      active.leveledOnly && gameMode !== 'leveled'
+                        ? 'bg-slate-800 border border-emerald-500/40 text-emerald-300 cursor-not-allowed'
+                        : peanutBank >= active.cost
+                          ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer shadow'
+                          : 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>
+                      {active.leveledOnly && gameMode !== 'leveled'
+                        ? 'Seviyeli Modda'
+                        : `Satın Al · ${active.cost.toLocaleString('tr-TR')}F`}
+                    </span>
+                  </button>
                 )}
               </div>
             </div>

@@ -236,7 +236,36 @@ service cloud.firestore {
         && (!('dailyLogin' in data) || isValidDailyLoginMap(data.dailyLogin))
         && (!('seasonLeague' in data) || (data.seasonLeague is map && data.seasonLeague.leaguePoints is number && data.seasonLeague.leaguePoints >= 0))
         && (!('winStreak' in data) || (data.winStreak is map && data.winStreak.currentStreak is number && data.winStreak.bestStreak is number))
-        && (!('trophyRoad' in data) || (data.trophyRoad is map && data.trophyRoad.trophies is number && data.trophyRoad.trophies >= 0));
+        && (!('trophyRoad' in data) || (data.trophyRoad is map && data.trophyRoad.trophies is number && data.trophyRoad.trophies >= 0))
+        && (!('dailyArena' in data) || (data.dailyArena is map && data.dailyArena.dateKey is string && data.dailyArena.bestTimeAttackScore is number))
+        && (!('dynamicWeatherEnabled' in data) || data.dynamicWeatherEnabled is bool);
+    }
+
+    function isValidPlayerGift(data, giftId) {
+      return data.keys().hasAll(['id', 'fromUid', 'fromName', 'toUid', 'toName', 'giftType', 'amount', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'fromUid', 'fromName', 'toUid', 'toName', 'giftType', 'crateTier', 'amount', 'message', 'status', 'createdAt', 'claimedAt'])
+        && data.id == giftId
+        && isValidId(giftId)
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && isCleanDisplayName(data.fromName)
+        && isCleanDisplayName(data.toName)
+        && data.giftType in ['crate', 'peanuts']
+        && data.amount is number
+        && (
+          (data.giftType == 'peanuts' && data.amount >= 10 && data.amount <= 2500)
+          || (
+            data.giftType == 'crate'
+            && data.amount >= 1 && data.amount <= 5
+            && ('crateTier' in data)
+            && data.crateTier in ['standard', 'epic', 'mythic', 'outfit', 'leveled_outfit', 'special', 'toon_chaos', 'toon_pet', 'toon_costume']
+          )
+        )
+        && data.message is string && data.message.size() <= 80
+        && data.status in ['pending', 'claimed']
+        && data.createdAt is timestamp
+        && (!('claimedAt' in data) || data.claimedAt is timestamp);
     }
 
     function isValidSeasonConfig(data, seasonId) {
@@ -441,6 +470,7 @@ service cloud.firestore {
           'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
           'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
           'secretQuests', 'dailyLogin', 'seasonLeague', 'winStreak', 'trophyRoad',
+          'dailyArena', 'dynamicWeatherEnabled',
           'updatedAt'
         ])
         && isValidUserProgress(incoming(), userId)
@@ -477,6 +507,7 @@ service cloud.firestore {
           'playerXp', 'totalGamesPlayed', 'totalPipesPassed', 'totalBossesDefeated',
           'claimedPlayerLevelRewards', 'profileCustomization', 'unlockedProfileIds', 'battlePass', 'friends',
           'secretQuests', 'dailyLogin', 'seasonLeague', 'winStreak', 'trophyRoad',
+          'dailyArena', 'dynamicWeatherEnabled',
           'updatedAt'
         ])
         && (
@@ -538,6 +569,28 @@ service cloud.firestore {
       allow list: if isCreatorUid('acct_kyrmaniacraft');
       allow create, update: if isValidId(userId) && isValidBannedUid(incoming(), userId);
       allow delete: if isValidId(userId) && isCreatorUid('acct_kyrmaniacraft');
+    }
+
+    // Peer-to-peer player gifts (crates & peanuts)
+    match /player_gifts/{giftId} {
+      allow get: if isValidId(giftId);
+      allow list: if true;
+      allow create: if isValidId(giftId)
+        && isNotBannedUid(incoming().fromUid)
+        && isNotBannedUid(incoming().toUid)
+        && (isCreatorUid(incoming().fromUid) || isRegisteredStandardUid(incoming().fromUid) || isGuestUid(incoming().fromUid))
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && isValidPlayerGift(incoming(), giftId);
+      allow update: if isValidId(giftId)
+        && isNotBannedUid(existing().toUid)
+        && existing().status == 'pending'
+        && incoming().status == 'claimed'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt'])
+        && incoming().claimedAt == request.time
+        && isValidPlayerGift(incoming(), giftId);
+      allow delete: if isValidId(giftId)
+        && (isCreatorUid('acct_kyrmaniacraft') || existing().status == 'claimed');
     }
   }
 }

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
+  CloudSun,
   Download,
   Gauge,
   LayoutGrid,
@@ -46,6 +47,8 @@ interface SettingsModalProps {
   onSyncCloudNow?: () => Promise<boolean>;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
+  dynamicWeatherEnabled?: boolean;
+  onChangeDynamicWeather?: (val: boolean) => void;
 }
 
 const GRAPHICS_OPTIONS: {
@@ -97,6 +100,8 @@ export default function SettingsModal({
   onSyncCloudNow,
   canInstallPwa = false,
   onInstallPwa,
+  dynamicWeatherEnabled = true,
+  onChangeDynamicWeather,
 }: SettingsModalProps) {
   const [backupNotice, setBackupNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const effectiveLastSavedMs = Math.max(lastCloudSyncedAtMs || 0, lastLocalSavedAtMs || 0);
@@ -327,6 +332,34 @@ export default function SettingsModal({
               {GRAPHICS_OPTIONS.find((o) => o.key === graphicsQuality)?.desc}
             </div>
           </div>
+
+          {/* Dynamic Weather & Day-Night Cycle */}
+          {onChangeDynamicWeather && (
+            <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-300 shrink-0">
+                  <CloudSun className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white">Dinamik Hava Durumu &amp; Gece-Gündüz</div>
+                  <div className="text-[11px] text-slate-400">
+                    Gün batımı, yağmur fırtınası, yıldızlı gece ve meteor yağmuruyla ekstra fıstık kazan!
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChangeDynamicWeather(!dynamicWeatherEnabled)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer touch-manipulation shrink-0 ${
+                  dynamicWeatherEnabled
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {dynamicWeatherEnabled ? 'AÇIK' : 'KAPALI'}
+              </button>
+            </div>
+          )}
 
           {/* Player Name & Account Quick Actions */}
           <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex flex-col gap-3">

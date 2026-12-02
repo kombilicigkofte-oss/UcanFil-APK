@@ -4,11 +4,16 @@ import {
   Crown,
   Eye,
   Feather,
+  Flame,
   Gem,
   Medal,
+  Rocket,
   Shield,
   Sparkles,
   Star,
+  Sun,
+  Trophy,
+  Zap,
 } from 'lucide-react';
 import { PROFILE_ITEM_BY_ID } from '../data/profileCustomization';
 import { BodyType } from '../types/game';
@@ -155,6 +160,66 @@ const FRAME_RING_STYLE_MAP: Record<
     glow: '0 0 19px rgba(250, 204, 21, 0.68)',
     cornerGem: 'gold',
   },
+  frame_shop_inferno: {
+    conic: 'conic-gradient(from 0deg, #ef4444, #fde047, #f97316, #991b1b, #ef4444)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 20px rgba(239, 68, 68, 0.72)',
+    cornerGem: 'rose',
+  },
+  frame_shop_cyber_crown: {
+    conic: 'conic-gradient(from 0deg, #22d3ee, #facc15, #a855f7, #06b6d4, #22d3ee)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 22px rgba(34, 211, 238, 0.75)',
+    cornerGem: 'cyan',
+  },
+  frame_shop_prism_king: {
+    conic: 'conic-gradient(from 0deg, #ec4899, #fde047, #38bdf8, #a855f7, #f43f5e, #ec4899)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 24px rgba(236, 72, 153, 0.78)',
+    cornerGem: 'gold',
+  },
+  frame_league_bronze: {
+    conic: 'linear-gradient(135deg, #d97706, #fde68a, #92400e)',
+    spinClass: '',
+    glow: '0 0 11px rgba(217, 119, 6, 0.48)',
+    cornerGem: 'gold',
+  },
+  frame_league_gold: {
+    conic: 'conic-gradient(from 0deg, #facc15, #fef08a, #d97706, #fde047, #facc15)',
+    spinClass: 'avatar-frame-spin',
+    glow: '0 0 17px rgba(250, 204, 21, 0.65)',
+    cornerGem: 'gold',
+  },
+  frame_league_diamond: {
+    conic: 'conic-gradient(from 0deg, #e0f2fe, #38bdf8, #818cf8, #ffffff, #38bdf8, #e0f2fe)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 21px rgba(56, 189, 248, 0.75)',
+    cornerGem: 'cyan',
+  },
+  frame_league_master: {
+    conic: 'conic-gradient(from 0deg, #a855f7, #facc15, #ec4899, #c084fc, #a855f7)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 22px rgba(168, 85, 247, 0.78)',
+    cornerGem: 'purple',
+  },
+  frame_trophy_emerald: {
+    conic: 'conic-gradient(from 0deg, #10b981, #facc15, #34d399, #059669, #10b981)',
+    spinClass: 'avatar-frame-spin',
+    glow: '0 0 18px rgba(16, 185, 129, 0.65)',
+    cornerGem: 'emerald',
+  },
+  frame_trophy_platinum: {
+    conic: 'conic-gradient(from 0deg, #22d3ee, #a855f7, #e0f2fe, #38bdf8, #22d3ee)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 21px rgba(34, 211, 238, 0.72)',
+    cornerGem: 'cyan',
+  },
+  frame_trophy_eternal: {
+    conic: 'conic-gradient(from 0deg, #facc15, #f43f5e, #22d3ee, #a855f7, #ffffff, #facc15)',
+    spinClass: 'avatar-frame-spin-fast',
+    glow: '0 0 25px rgba(250, 204, 21, 0.85)',
+    cornerGem: 'gold',
+  },
 };
 
 export default function ProfileFrameAvatar({
@@ -257,6 +322,18 @@ export function ProfileBadgePill({ badgeId }: { badgeId?: string }) {
         return Medal;
       case 'eye':
         return Eye;
+      case 'flame':
+        return Flame;
+      case 'rocket':
+        return Rocket;
+      case 'sun':
+        return Sun;
+      case 'trophy':
+        return Trophy;
+      case 'zap':
+        return Zap;
+      case 'crown':
+        return Crown;
       default:
         return Sparkles;
     }

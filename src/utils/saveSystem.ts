@@ -32,10 +32,15 @@ import {
   sanitizeTrophyRoadState,
 } from '../data/trophyRoad';
 import {
+  createDefaultDailyArenaState,
+  sanitizeDailyArenaState,
+} from '../data/dailyArena';
+import {
   BattlePassServerSeason,
   BattlePassState,
   BodyType,
   CrateInventoryState,
+  DailyArenaState,
   DailyLoginState,
   Difficulty,
   EquippedCosmetics,
@@ -124,6 +129,8 @@ export interface SavedProfile {
   seasonLeague: SeasonLeagueState;
   winStreak: WinStreakState;
   trophyRoad: TrophyRoadState;
+  dailyArena: DailyArenaState;
+  dynamicWeatherEnabled: boolean;
   updatedAtMs: number;
 }
 
@@ -354,6 +361,8 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
   const seasonLeague = sanitizeSeasonLeagueState(raw.seasonLeague, battlePass.seasonNumber);
   const winStreak = sanitizeWinStreakState(raw.winStreak);
   const trophyRoad = sanitizeTrophyRoadState(raw.trophyRoad);
+  const dailyArena = sanitizeDailyArenaState(raw.dailyArena);
+  const dynamicWeatherEnabled = raw.dynamicWeatherEnabled !== false;
 
   return {
     gameMode: raw.gameMode === 'leveled' ? 'leveled' : 'classic',
@@ -415,6 +424,8 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
     seasonLeague,
     winStreak,
     trophyRoad,
+    dailyArena,
+    dynamicWeatherEnabled,
     updatedAtMs: Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0)),
   };
 }
@@ -453,6 +464,8 @@ export function createDefaultProfile(): SavedProfile {
     seasonLeague: createInitialSeasonLeagueState(),
     winStreak: createInitialWinStreakState(),
     trophyRoad: createInitialTrophyRoadState(),
+    dailyArena: createDefaultDailyArenaState(),
+    dynamicWeatherEnabled: true,
     updatedAtMs: 0,
   });
 }
@@ -1274,6 +1287,52 @@ export function mergeCloudAndLocalProgress(
         ).sort((a, b) => a - b),
       });
 
+  const localArena = isSwitchingRegisteredAccount
+    ? createDefaultDailyArenaState(todayKey)
+    : sanitizeDailyArenaState(localProfile.dailyArena, todayKey);
+  const cloudArena = sanitizeDailyArenaState(cloud.dailyArena, todayKey);
+  const nextDailyArena: DailyArenaState = isSwitchingRegisteredAccount
+    ? cloudArena
+    : sanitizeDailyArenaState(
+        {
+          dateKey: todayKey,
+          bestTimeAttackScore: Math.max(
+            localArena.bestTimeAttackScore,
+            cloudArena.bestTimeAttackScore
+          ),
+          claimedTimeAttackTiers: Array.from(
+            new Set([
+              ...localArena.claimedTimeAttackTiers,
+              ...cloudArena.claimedTimeAttackTiers,
+            ])
+          ).sort((a, b) => a - b),
+          dailyBossDefeated: Boolean(
+            localArena.dailyBossDefeated || cloudArena.dailyBossDefeated
+          ),
+          bestBossClearMs:
+            localArena.bestBossClearMs > 0 && cloudArena.bestBossClearMs > 0
+              ? Math.min(localArena.bestBossClearMs, cloudArena.bestBossClearMs)
+              : Math.max(localArena.bestBossClearMs, cloudArena.bestBossClearMs),
+          totalBossWins: Math.max(localArena.totalBossWins, cloudArena.totalBossWins),
+          totalTimeAttackRuns: Math.max(
+            localArena.totalTimeAttackRuns,
+            cloudArena.totalTimeAttackRuns
+          ),
+        },
+        todayKey
+      );
+  const nextDynamicWeatherEnabled = shouldAdoptCloudEquipped
+    ? cloud.dynamicWeatherEnabled !== false
+    : localProfile.dynamicWeatherEnabled !== false;
+
+  const dailyArenaContributed =
+    !cloud.dailyArena ||
+    nextDailyArena.bestTimeAttackScore > cloudArena.bestTimeAttackScore ||
+    nextDailyArena.claimedTimeAttackTiers.length > cloudArena.claimedTimeAttackTiers.length ||
+    (nextDailyArena.dailyBossDefeated && !cloudArena.dailyBossDefeated) ||
+    nextDailyArena.totalBossWins > cloudArena.totalBossWins ||
+    nextDailyArena.totalTimeAttackRuns > cloudArena.totalTimeAttackRuns;
+
   const secretQuestsContributed =
     nextSecretQuests.claimedIds.length > cloudSecret.claimedIds.length ||
     Object.entries(nextSecretQuests.progress).some(
@@ -1317,7 +1376,8 @@ export function mergeCloudAndLocalProgress(
       questsContributed ||
       secretQuestsContributed ||
       dailyLoginContributed ||
-      competitiveContributed
+      competitiveContributed ||
+      dailyArenaContributed
   );
 
   const mergedProfile = canonicalizeProfile({
@@ -1353,6 +1413,8 @@ export function mergeCloudAndLocalProgress(
     seasonLeague: nextSeasonLeague,
     winStreak: nextWinStreak,
     trophyRoad: nextTrophyRoad,
+    dailyArena: nextDailyArena,
+    dynamicWeatherEnabled: nextDynamicWeatherEnabled,
     updatedAtMs: nextUpdatedAtMs,
   });
 

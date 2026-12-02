@@ -91,7 +91,7 @@
         "bestEasy": { "type": "number" },
         "bestClassic": { "type": "number" },
         "bestTurbo": { "type": "number" },
-        "unlockedNameColors": { "type": "array", "description": "Unlocked animated name color IDs (max 120)." },
+        "unlockedNameColors": { "type": "array", "description": "Unlocked animated name color IDs (max 200)." },
         "equippedNameColor": { "type": "string", "maxLength": 40 },
         "leveledBodyType": { "type": "string", "enum": ["slim", "normal", "chubby"] },
         "leveledEquippedHat": { "type": "string", "maxLength": 40 },
@@ -111,14 +111,16 @@
         "totalBossesDefeated": { "type": "number" },
         "claimedPlayerLevelRewards": { "type": "array", "description": "Claimed player level milestone numbers." },
         "profileCustomization": { "type": "object", "description": "Equipped animated avatar frame, background, badge, title, name/score/entry/win effects." },
-        "unlockedProfileIds": { "type": "array", "description": "Unlocked profile customization item IDs (max 260)." },
+        "unlockedProfileIds": { "type": "array", "description": "Unlocked profile customization item IDs (max 500)." },
         "battlePass": { "type": "object", "description": "50-level Battle Pass state, claimed rewards, quests, and season archives." },
         "friends": { "type": "array", "description": "Friend list records (max 50)." },
         "secretQuests": { "type": "object", "description": "Secret Vault quest progress counters and claimed quest IDs." },
         "dailyLogin": { "type": "object", "description": "7-day daily login streak, last claim date key, and cycle day." },
         "seasonLeague": { "type": "object", "description": "30-day seasonal competitive league LP, tier rewards claimed, and archives." },
         "winStreak": { "type": "object", "description": "Consecutive win streak counter, personal best streak, and claimed milestone rewards." },
-        "trophyRoad": { "type": "object", "description": "Pure score-driven Trophy Road total trophies and claimed node IDs (200 nodes)." },
+        "trophyRoad": { "type": "object", "description": "Pure score-driven Trophy Road total trophies and claimed node IDs (1000 nodes)." },
+        "dailyArena": { "type": "object", "description": "Daily Boss Raid and 60s Time Attack daily records & claimed tiers." },
+        "dynamicWeatherEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "peanutBank", "bodyType", "unlockedIds", "updatedAt"]
@@ -201,6 +203,26 @@
         "bannedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "reason", "bannedAt"]
+    },
+    "PlayerGift": {
+      "title": "PlayerGift",
+      "description": "Peer-to-peer crate or peanut gift sent between players.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "toUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "giftType": { "type": "string", "enum": ["crate", "peanuts"] },
+        "crateTier": { "type": "string", "maxLength": 24 },
+        "amount": { "type": "number" },
+        "message": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "claimed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromName", "toUid", "toName", "giftType", "amount", "message", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -219,6 +241,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProgress" },
       "description": "Private user inventory, cosmetics, Battle Pass, profile, friends, and peanut wallet."
+    },
+    "/player_gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/PlayerGift" },
+      "description": "Gift inbox records for sending and claiming crates and peanuts between players."
     },
     "/seasons/{seasonId}": {
       "schema": { "$ref": "#/entities/SeasonConfig" },

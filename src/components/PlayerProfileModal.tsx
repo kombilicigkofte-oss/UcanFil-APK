@@ -7,19 +7,23 @@ import {
   Crown,
   Eye,
   Feather,
+  Flame,
   Gem,
   Gift,
   Lock,
   Medal,
   Palette,
+  Rocket,
   Shield,
   Sparkles,
   Star,
+  Sun,
   Trophy,
   UserCheck,
   UserPlus,
   UserX,
   X,
+  Zap,
 } from 'lucide-react';
 import { NAME_COLOR_BY_ID } from '../data/nameColors';
 import {
@@ -223,6 +227,18 @@ function ProfileItemPreviewVisual({
               return Medal;
             case 'eye':
               return Eye;
+            case 'flame':
+              return Flame;
+            case 'rocket':
+              return Rocket;
+            case 'sun':
+              return Sun;
+            case 'trophy':
+              return Trophy;
+            case 'zap':
+              return Zap;
+            case 'crown':
+              return Crown;
             default:
               return Award;
           }
@@ -267,14 +283,26 @@ function ProfileItemPreviewVisual({
 
       {item.category === 'score_effect' && (
         <div
-          className="w-full h-full rounded-lg flex items-center justify-center"
+          className="w-full h-full rounded-lg flex items-center justify-center relative overflow-hidden"
           style={{
-            background: `radial-gradient(circle, ${item.previewColor}22 0%, transparent 75%)`,
+            background: `radial-gradient(circle, ${item.previewColor}38 0%, ${item.accentColor || item.previewColor}12 52%, transparent 80%)`,
           }}
         >
           <span
-            className="text-xl font-black font-mono-num"
-            style={{ color: item.previewColor, textShadow: `0 0 10px ${item.previewColor}` }}
+            className="absolute w-10 h-10 rounded-full border border-dashed animate-spin opacity-45"
+            style={{ borderColor: item.accentColor || item.previewColor, animationDuration: '5s' }}
+          />
+          <Sparkles
+            className="w-3 h-3 absolute top-2 left-3 animate-pulse"
+            style={{ color: item.accentColor || item.previewColor }}
+          />
+          <Sparkles
+            className="w-2.5 h-2.5 absolute bottom-2 right-3 animate-pulse"
+            style={{ color: item.previewColor }}
+          />
+          <span
+            className="relative z-10 text-xl font-black font-mono-num"
+            style={{ color: item.previewColor, textShadow: `0 0 12px ${item.previewColor}` }}
           >
             +1
           </span>
@@ -283,12 +311,29 @@ function ProfileItemPreviewVisual({
 
       {item.category === 'win_anim' && (
         <div
-          className="w-full h-full rounded-lg flex items-center justify-center"
+          className="w-full h-full rounded-lg flex items-center justify-center relative overflow-hidden"
           style={{
-            background: `radial-gradient(circle, ${item.previewColor}28 0%, transparent 75%)`,
+            background: `radial-gradient(circle, ${item.previewColor}38 0%, ${item.accentColor || item.previewColor}14 55%, transparent 82%)`,
           }}
         >
-          <Trophy className="w-6 h-6" style={{ color: item.previewColor }} />
+          <span
+            className="w-10 h-10 rounded-full flex items-center justify-center border shadow-inner avatar-frame-pulse"
+            style={{
+              borderColor: `${item.previewColor}88`,
+              backgroundColor: `${item.previewColor}22`,
+              boxShadow: `0 0 14px ${item.previewColor}55`,
+            }}
+          >
+            <Trophy className="w-5 h-5" style={{ color: item.previewColor }} />
+          </span>
+          <Sparkles
+            className="w-3 h-3 absolute top-2 left-3 animate-pulse"
+            style={{ color: item.accentColor || item.previewColor }}
+          />
+          <Crown
+            className="w-3 h-3 absolute bottom-2 right-3 animate-pulse"
+            style={{ color: item.previewColor }}
+          />
         </div>
       )}
     </div>

@@ -286,10 +286,12 @@ export default function ShopModal({
       return toonItems.length > 0 ? toonItems : selectable;
     }
     if (caseModalState.tier === 'mythic') {
+      const redExclusives = publicCatalog.filter((c) => c.redCrateOnly);
       const highTier = selectable.filter(
         (c) => c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic'
       );
-      return highTier.length > 0 ? highTier : selectable;
+      const combined = [...redExclusives, ...highTier];
+      return combined.length > 0 ? combined : selectable;
     }
     if (caseModalState.tier === 'epic') {
       const rarePlus = selectable.filter(
@@ -1161,7 +1163,11 @@ export default function ShopModal({
                   </span>
                 </div>
                 <div className="text-[11px] font-mono-num text-slate-300">
-                  İsim: <span className="text-rose-300 font-bold">{ownedNameColorCount}/32</span> · Kasa:{' '}
+                  İsim:{' '}
+                  <span className="text-rose-300 font-bold">
+                    {ownedNameColorCount}/{NAME_COLOR_CATALOG.length - 1}
+                  </span>{' '}
+                  · Kasa:{' '}
                   <span className="text-cyan-300 font-bold">{totalOwnedCrates}</span>
                 </div>
               </div>
@@ -1428,21 +1434,43 @@ export default function ShopModal({
                                 GİZLİ
                               </span>
                             )}
+                            {item.redCrateOnly && !isSecretLocked && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/70 text-rose-200">
+                                KIRMIZI KASA
+                              </span>
+                            )}
+                            {item.leagueOnly && !isSecretLocked && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/70 text-amber-200">
+                                LİG
+                              </span>
+                            )}
+                            {item.trophyRoadOnly && !isSecretLocked && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/65 text-yellow-200">
+                                KUPA YOLU
+                              </span>
+                            )}
                             {item.isBlackCollection && !isSecretLocked && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-950 border border-purple-400/70 text-purple-200">
                                 SİYAH
                               </span>
                             )}
-                            {item.isSpecial && !isSecretLocked && (
+                            {item.isSpecial && !item.redCrateOnly && !item.leagueOnly && !item.trophyRoadOnly && !isSecretLocked && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/60 text-amber-200">
                                 ÖZEL
                               </span>
                             )}
-                            {item.isNew && !item.isSpecial && !item.isBlackCollection && !item.secretQuestOnly && !isSecretLocked && (
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">
-                                YENİ
-                              </span>
-                            )}
+                            {item.isNew &&
+                              !item.isSpecial &&
+                              !item.isBlackCollection &&
+                              !item.secretQuestOnly &&
+                              !item.redCrateOnly &&
+                              !item.leagueOnly &&
+                              !item.trophyRoadOnly &&
+                              !isSecretLocked && (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">
+                                  YENİ
+                                </span>
+                              )}
                             {isLeveledExclusive && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300">
                                 Seviyeli
@@ -1595,7 +1623,7 @@ export default function ShopModal({
                   {filteredNameColors.map((item) => {
                     const isUnlocked = unlockedNameColorSet.has(item.id);
                     const isEquipped = equippedNameColor === item.id;
-                    const canAfford = peanutBank >= item.cost;
+                    const canAfford = item.cost > 0 && peanutBank >= item.cost;
                     const tierMeta = NAME_COLOR_TIER_LABELS[item.tier];
 
                     return (
@@ -1688,7 +1716,8 @@ export default function ShopModal({
         onEquipWinner={(item) => onEquipCosmetic(item)}
         onRevealWinners={(winners) => {
           const rareSuits = winners.filter(
-            (w) => w.dropOnly || w.id === 'suit_golden_rings' || w.category === 'suit'
+            (w) =>
+              w.redCrateOnly || w.dropOnly || w.id === 'suit_golden_rings' || w.category === 'suit'
           );
           if (rareSuits.length > 0 && onUltraRareDrop) {
             onUltraRareDrop(rareSuits[0]);

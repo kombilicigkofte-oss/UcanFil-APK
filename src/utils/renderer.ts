@@ -7,6 +7,7 @@ import {
   Cloud,
   CosmeticCrate,
   CosmeticItem,
+  DynamicWeatherType,
   ELEPHANT_RADIUS,
   ElephantState,
   EntryEffectState,
@@ -53,6 +54,7 @@ interface RenderSceneParams {
   flashAlpha: number;
   mobilePerf?: boolean;
   entryEffect?: EntryEffectState | null;
+  weatherPhase?: DynamicWeatherType;
 }
 
 function adjustHex(hex: string, amount: number): string {
@@ -1458,6 +1460,7 @@ export function renderGameScene({
   flashAlpha,
   mobilePerf = false,
   entryEffect = null,
+  weatherPhase = 'clear',
 }: RenderSceneParams) {
   const biome = getBiomeTheme(
     biomeScoreOverride !== undefined ? biomeScoreOverride : score,
@@ -1567,6 +1570,9 @@ export function renderGameScene({
 
   // 5.5 Ambient Weather / Atmosphere Particles behind gameplay layer
   drawBiomeAtmosphere(ctx, biome, playableHeight, time, mobilePerf);
+  if (weatherPhase && weatherPhase !== 'clear') {
+    drawDynamicWeatherBackdrop(ctx, weatherPhase, playableHeight, time, mobilePerf);
+  }
 
   // 6. Pipes (strictly clipped to sky playable area so they never bleed into ground)
   if (pipes.length > 0) {
@@ -1851,6 +1857,10 @@ export function renderGameScene({
     drawEntryEffectFront(ctx, entryEffect, elephant.x, elephant.y, time, mobilePerf);
   }
 
+  if (weatherPhase && weatherPhase !== 'clear') {
+    drawDynamicWeatherForeground(ctx, weatherPhase, playableHeight, time, mobilePerf);
+  }
+
   // 12. Floating Texts
   for (const ft of floatingTexts) {
     const alpha = Math.max(0, ft.life / ft.maxLife);
@@ -1880,6 +1890,162 @@ export function renderGameScene({
     ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
   }
+}
+
+function drawDynamicWeatherBackdrop(
+  ctx: CanvasRenderingContext2D,
+  weather: DynamicWeatherType,
+  playableHeight: number,
+  time: number,
+  mobilePerf: boolean
+) {
+  ctx.save();
+  if (weather === 'sunset_glow') {
+    const grad = ctx.createLinearGradient(0, 0, 0, playableHeight);
+    grad.addColorStop(0, 'rgba(244, 63, 94, 0.22)');
+    grad.addColorStop(0.5, 'rgba(249, 115, 22, 0.20)');
+    grad.addColorStop(1, 'rgba(250, 204, 21, 0.24)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+  } else if (weather === 'rain_storm') {
+    const grad = ctx.createLinearGradient(0, 0, 0, playableHeight);
+    grad.addColorStop(0, 'rgba(15, 23, 42, 0.42)');
+    grad.addColorStop(1, 'rgba(30, 58, 138, 0.28)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+
+    // Occasional distant lightning flash
+    const flashWave = Math.sin(time * 1.9) * Math.sin(time * 5.7);
+    if (flashWave > 0.92) {
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.22)';
+      ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+    }
+  } else if (weather === 'starry_night') {
+    const grad = ctx.createLinearGradient(0, 0, 0, playableHeight);
+    grad.addColorStop(0, 'rgba(2, 6, 23, 0.56)');
+    grad.addColorStop(0.7, 'rgba(15, 23, 42, 0.44)');
+    grad.addColorStop(1, 'rgba(6, 78, 59, 0.26)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+
+    const starCount = mobilePerf ? 20 : 38;
+    ctx.fillStyle = '#FFFFFF';
+    for (let i = 0; i < starCount; i++) {
+      const sx = (i * 151 + 41) % WORLD_WIDTH;
+      const sy = ((i * 89 + 19) % (playableHeight * 0.68)) + 12;
+      const tw = 0.25 + 0.75 * Math.abs(Math.sin(time * (1.8 + (i % 4) * 0.6) + i));
+      ctx.globalAlpha = tw;
+      ctx.beginPath();
+      ctx.arc(sx, sy, i % 4 === 0 ? 1.8 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (!mobilePerf) {
+      const aur = ctx.createLinearGradient(0, 24, 0, 148);
+      aur.addColorStop(0, 'rgba(0,0,0,0)');
+      aur.addColorStop(0.5, 'rgba(52, 211, 153, 0.26)');
+      aur.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aur;
+      ctx.beginPath();
+      ctx.moveTo(0, 96);
+      for (let x = 0; x <= WORLD_WIDTH; x += 48) {
+        ctx.lineTo(x, 70 + Math.sin(x * 0.01 + time * 1.4) * 18);
+      }
+      ctx.lineTo(WORLD_WIDTH, 150);
+      ctx.lineTo(0, 150);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (weather === 'meteor_shower') {
+    const grad = ctx.createLinearGradient(0, 0, 0, playableHeight);
+    grad.addColorStop(0, 'rgba(17, 7, 38, 0.56)');
+    grad.addColorStop(0.65, 'rgba(88, 28, 135, 0.34)');
+    grad.addColorStop(1, 'rgba(190, 24, 93, 0.22)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+
+    const meteorCount = mobilePerf ? 3 : 6;
+    for (let i = 0; i < meteorCount; i++) {
+      const cycle = (time * (0.42 + (i % 3) * 0.14) + i * 0.27) % 1;
+      const startX = ((i * 237 + 120) % WORLD_WIDTH) + 120;
+      const mx = startX - cycle * 320;
+      const my = -20 + cycle * (playableHeight + 40);
+      const tailLen = mobilePerf ? 42 : 68;
+      const tailGrad = ctx.createLinearGradient(mx, my, mx + tailLen, my - tailLen * 0.8);
+      tailGrad.addColorStop(0, i % 2 === 0 ? 'rgba(251, 191, 36, 0.95)' : 'rgba(244, 114, 182, 0.95)');
+      tailGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.strokeStyle = tailGrad;
+      ctx.lineWidth = mobilePerf ? 2.2 : 3;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(mx + tailLen, my - tailLen * 0.8);
+      ctx.stroke();
+
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(mx, my, mobilePerf ? 2.5 : 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawDynamicWeatherForeground(
+  ctx: CanvasRenderingContext2D,
+  weather: DynamicWeatherType,
+  playableHeight: number,
+  time: number,
+  mobilePerf: boolean
+) {
+  ctx.save();
+  if (weather === 'rain_storm') {
+    const count = mobilePerf ? 34 : 64;
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.48)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const rx = ((i * 73 + time * 260) % (WORLD_WIDTH + 120)) - 60;
+      const ry = ((i * 47 + time * 640) % (playableHeight + 30)) - 15;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 8, ry + 18);
+    }
+    ctx.stroke();
+
+    // Subtle rain splash ripples on ground surface
+    const splashCount = mobilePerf ? 6 : 12;
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.42)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < splashCount; i++) {
+      const sx = ((i * 119 + Math.floor(time * 2) * 37) % (WORLD_WIDTH - 40)) + 20;
+      const p = (time * 3.5 + i * 0.41) % 1;
+      ctx.globalAlpha = (1 - p) * 0.55;
+      ctx.beginPath();
+      ctx.ellipse(sx, playableHeight + 3, 3 + p * 8, 1.5 + p * 2.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (weather === 'sunset_glow') {
+    const motes = mobilePerf ? 10 : 18;
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.42)';
+    for (let i = 0; i < motes; i++) {
+      const mx = (i * 97 + time * 28) % WORLD_WIDTH;
+      const my = ((i * 61 + Math.sin(time * 1.4 + i) * 28) % (playableHeight - 40)) + 20;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (weather === 'meteor_shower') {
+    const sparks = mobilePerf ? 12 : 24;
+    for (let i = 0; i < sparks; i++) {
+      const sx = WORLD_WIDTH - ((i * 83 + time * 95) % (WORLD_WIDTH + 40));
+      const sy = ((i * 53 + time * 110) % (playableHeight - 20)) + 10;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(250, 204, 21, 0.55)' : 'rgba(244, 114, 182, 0.55)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function drawFinishGate(
@@ -2961,7 +3127,8 @@ function getSuitLegColors(suitShape: string): { fill: string; stroke: string } {
 function drawElephantSuitOverlay(
   ctx: CanvasRenderingContext2D,
   suitShape: string,
-  r: number
+  r: number,
+  suitItem?: CosmeticItem
 ) {
   // 1. Clipped torso garment layered over body + lower ear
   ctx.save();
@@ -3264,15 +3431,17 @@ function drawElephantSuitOverlay(
     ctx.fill();
     ctx.stroke();
   } else if (suitShape === 'samurai') {
-    ctx.fillStyle = '#7F1D1D';
+    const samuraiMain = suitItem?.previewColor || '#7F1D1D';
+    const samuraiAccent = suitItem?.accentColor || '#FDE047';
+    ctx.fillStyle = samuraiMain;
     drawBaseTorsoPath(-1);
     ctx.fill();
 
     // Gold-laced armor bands
-    ctx.fillStyle = '#DC2626';
+    ctx.fillStyle = suitItem?.id === 'suit_red_crimson_samurai' ? '#991B1B' : '#DC2626';
     ctx.fillRect(-26, 5, 50, 4);
     ctx.fillRect(-26, 12, 50, 4);
-    ctx.strokeStyle = '#FDE047';
+    ctx.strokeStyle = samuraiAccent;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(-24, 5);
@@ -3358,17 +3527,19 @@ function drawElephantSuitOverlay(
     ctx.ellipse(5, 11, 3, 2, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (suitShape === 'king_robe') {
-    ctx.fillStyle = '#581C87';
+    const robeColor = suitItem?.previewColor || '#581C87';
+    const robeAccent = suitItem?.accentColor || '#FACC15';
+    ctx.fillStyle = robeColor;
     drawBaseTorsoPath(0);
     ctx.fill();
 
     // Heavy royal gold chain & ruby centerpiece
-    ctx.strokeStyle = '#FACC15';
+    ctx.strokeStyle = robeAccent;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(3, 3, 9, 0.2, Math.PI - 0.2);
     ctx.stroke();
-    ctx.fillStyle = '#EF4444';
+    ctx.fillStyle = suitItem?.id === 'suit_red_phoenix_king' ? '#FDE047' : '#EF4444';
     ctx.beginPath();
     ctx.arc(4, 12, 2.5, 0, Math.PI * 2);
     ctx.fill();
@@ -3630,16 +3801,19 @@ function drawElephantSuitOverlay(
     ctx.closePath();
     ctx.fill();
   } else if (suitShape === 'shadow_monarch') {
+    const isCrimsonMonarch = suitItem?.id === 'suit_red_blood_monarch';
+    const ribColor = suitItem?.accentColor && isCrimsonMonarch ? suitItem.accentColor : '#A855F7';
+    const coreGlow = isCrimsonMonarch ? '#EF4444' : '#F43F5E';
     const shadowGrad = ctx.createLinearGradient(-18, -4, 18, 22);
-    shadowGrad.addColorStop(0, '#18181B');
-    shadowGrad.addColorStop(0.5, '#09090B');
+    shadowGrad.addColorStop(0, isCrimsonMonarch ? '#7F1D1D' : '#18181B');
+    shadowGrad.addColorStop(0.5, isCrimsonMonarch ? '#450A0A' : '#09090B');
     shadowGrad.addColorStop(1, '#000000');
     ctx.fillStyle = shadowGrad;
     drawBaseTorsoPath(-1);
     ctx.fill();
 
-    // Violet-crimson obsidian armor ribs
-    ctx.strokeStyle = '#A855F7';
+    // Obsidian / Crimson monarch armor ribs
+    ctx.strokeStyle = ribColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(-20, 3);
@@ -3648,16 +3822,16 @@ function drawElephantSuitOverlay(
     ctx.quadraticCurveTo(0, 17, 20, 11);
     ctx.stroke();
 
-    // Glowing Crimson Abyss Core
+    // Glowing Abyss Core
     ctx.fillStyle = '#09090B';
-    ctx.strokeStyle = '#F43F5E';
+    ctx.strokeStyle = coreGlow;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(5, 9, 4.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#F43F5E';
+    ctx.fillStyle = coreGlow;
     ctx.beginPath();
     ctx.arc(5, 9, 2.2, 0, Math.PI * 2);
     ctx.fill();
@@ -4406,9 +4580,10 @@ function drawElephantSuitOverlay(
     ctx.ellipse(0, 1.4, 14.5, 3.3, -0.08, 0, Math.PI * 2);
     ctx.stroke();
   } else if (suitShape === 'shadow_monarch') {
-    // High spiked obsidian monarch collar with glowing violet edge
-    ctx.fillStyle = '#09090B';
-    ctx.strokeStyle = '#A855F7';
+    const isCrimsonMonarch = suitItem?.id === 'suit_red_blood_monarch';
+    // High spiked monarch collar with glowing violet/gold edge
+    ctx.fillStyle = isCrimsonMonarch ? '#450A0A' : '#09090B';
+    ctx.strokeStyle = isCrimsonMonarch ? (suitItem?.accentColor || '#FDE047') : '#A855F7';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(-15, 2);
@@ -4748,8 +4923,8 @@ export function drawElephant(
         ? '#EF4444'
         : activeSuitShape === 'vampire'
           ? '#7F1D1D'
-          : '#581C87';
-    ctx.strokeStyle = activeSuitShape === 'king_robe' ? '#FACC15' : '#0F172A';
+          : suitItem?.previewColor || '#581C87';
+    ctx.strokeStyle = activeSuitShape === 'king_robe' ? (suitItem?.accentColor || '#FACC15') : '#0F172A';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(-8, activeSuitShape === 'surypap' ? -1 : 2);
@@ -4892,9 +5067,11 @@ export function drawElephant(
     }
     ctx.restore();
   } else if (activeSuitShape === 'shadow_monarch') {
-    // Obsidian Shadow Cloak + Crimson Wing Blades + Back Eclipse Rings
-    ctx.fillStyle = '#09090B';
-    ctx.strokeStyle = '#A855F7';
+    const isCrimsonMonarch = suitItem?.id === 'suit_red_blood_monarch';
+    const cloakEdge = isCrimsonMonarch ? (suitItem?.accentColor || '#FDE047') : '#A855F7';
+    // Shadow / Crimson Cloak + Eclipse Rings
+    ctx.fillStyle = isCrimsonMonarch ? '#450A0A' : '#09090B';
+    ctx.strokeStyle = cloakEdge;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(-10, 2);
@@ -4908,7 +5085,7 @@ export function drawElephant(
     ctx.save();
     ctx.translate(-1, 1);
     ctx.rotate(0.4 + Math.sin(time * 2.5) * 0.14);
-    ctx.strokeStyle = '#A855F7';
+    ctx.strokeStyle = cloakEdge;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.ellipse(0, 0, 33, 10.5, 0, Math.PI, Math.PI * 2);
@@ -5493,6 +5670,27 @@ export function drawElephant(
       ctx.beginPath();
       ctx.arc(0, 5, 1.8, 0, Math.PI * 2);
       ctx.fill();
+    } else if (skinItem.shape === 'red_dragon_scales') {
+      // Scarlet crimson dragon scales with blazing gold highlight gems
+      ctx.strokeStyle = '#FCA5A5';
+      ctx.lineWidth = 1.45;
+      for (const [sx, sy] of [
+        [-15, -7],
+        [-5, -9],
+        [5, -7],
+        [-10, 3],
+        [1, 5],
+        [11, 2],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.4, 0.15, Math.PI - 0.15);
+        ctx.stroke();
+      }
+      ctx.fillStyle = skinItem.accentColor || '#FACC15';
+      ctx.beginPath();
+      ctx.arc(-5, -1, 1.8, 0, Math.PI * 2);
+      ctx.arc(6, 7, 1.6, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -5554,7 +5752,7 @@ export function drawElephant(
   if (isWearingSuit && activeSuitShape) {
     // Draw Flapping Ear BEFORE suit overlay so bottom ear tucks cleanly INSIDE the suit/collar!
     drawFlappingEar();
-    drawElephantSuitOverlay(ctx, activeSuitShape, r);
+    drawElephantSuitOverlay(ctx, activeSuitShape, r, suitItem);
 
     // Re-stroke body outline cleanly over suit clip seam
     ctx.strokeStyle = outlineColor;
@@ -6050,21 +6248,22 @@ export function drawElephant(
     }
     ctx.restore();
   } else if (activeSuitShape === 'shadow_monarch') {
+    const isCrimsonMonarch = suitItem?.id === 'suit_red_blood_monarch';
     ctx.save();
     ctx.translate(-1, 1);
     ctx.rotate(0.4 + Math.sin(time * 2.5) * 0.14);
-    ctx.strokeStyle = '#09090B';
+    ctx.strokeStyle = isCrimsonMonarch ? '#450A0A' : '#09090B';
     ctx.lineWidth = 4.2;
     ctx.beginPath();
     ctx.ellipse(0, 0, 33, 10.5, 0, 0, Math.PI);
     ctx.stroke();
-    ctx.strokeStyle = '#F43F5E';
+    ctx.strokeStyle = isCrimsonMonarch ? '#EF4444' : '#F43F5E';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(0, 0, 33, 10.5, 0, 0.1, Math.PI - 0.1);
     ctx.stroke();
     const oa = time * 3.2;
-    ctx.fillStyle = '#A855F7';
+    ctx.fillStyle = isCrimsonMonarch ? (suitItem?.accentColor || '#FDE047') : '#A855F7';
     ctx.beginPath();
     ctx.arc(Math.cos(oa) * 33, Math.sin(oa) * 10.5, 3.2, 0, Math.PI * 2);
     ctx.fill();
@@ -9100,10 +9299,12 @@ export function drawPetSprite(
     ctx.arc(2.8, -4.5, 1.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (item.shape === 'thunder_fox') {
-    // Electric Gold & Cyan Cartoon Thunder Fox with crackling lightning tail!
+    // Stylized Cartoon Fox using item previewColor & accentColor!
     const tailWag = Math.sin(time * 18) * 2.5;
+    const foxMain = item.previewColor || '#F59E0B';
+    const foxAccent = item.accentColor || '#22D3EE';
     // Lightning zigzag tail
-    ctx.fillStyle = '#22D3EE';
+    ctx.fillStyle = foxAccent;
     ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 1.7;
     ctx.beginPath();
@@ -9116,8 +9317,8 @@ export function drawPetSprite(
     ctx.fill();
     ctx.stroke();
 
-    // Fox body & head + white fluffy ruff
-    ctx.fillStyle = '#F59E0B';
+    // Fox body & head
+    ctx.fillStyle = foxMain;
     ctx.beginPath();
     ctx.ellipse(0, 2.5, 7.8, 6.2, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -9139,7 +9340,7 @@ export function drawPetSprite(
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#22D3EE';
+    ctx.fillStyle = foxAccent;
     ctx.beginPath();
     ctx.arc(4.5, -3.5, 1.5, 0, Math.PI * 2);
     ctx.fill();
@@ -9475,14 +9676,15 @@ export function drawCosmeticItemIcon(
       ctx.ellipse(px, py, pr * 1.45, pr * 0.55, -0.35, 0, Math.PI * 2);
       ctx.stroke();
     } else if (mode === 'golden_rings') {
+      const isCustom = item.id !== 'trail_golden_rings';
       ctx.translate(px, py);
       ctx.rotate(-0.38 + idx * 0.16);
-      ctx.strokeStyle = '#FACC15';
+      ctx.strokeStyle = isCustom ? item.previewColor : '#FACC15';
       ctx.lineWidth = Math.max(2.1, minDim * 0.052);
       ctx.beginPath();
       ctx.ellipse(0, 0, pr * 1.55, pr * 0.72, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = '#7DD3FC';
+      ctx.strokeStyle = isCustom ? (item.accentColor || '#FDE047') : '#7DD3FC';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.ellipse(0, 0, pr * 1.0, pr * 0.48, 0.55, 0, Math.PI * 2);
@@ -9496,19 +9698,20 @@ export function drawCosmeticItemIcon(
       ctx.closePath();
       ctx.fill();
     } else if (mode === 'black_eclipse') {
+      const isCustom = item.id !== 'trail_black_eclipse';
       ctx.translate(px, py);
       ctx.rotate(0.32 - idx * 0.15);
-      ctx.strokeStyle = '#09090B';
+      ctx.strokeStyle = isCustom ? item.previewColor : '#09090B';
       ctx.lineWidth = Math.max(2.4, minDim * 0.06);
       ctx.beginPath();
       ctx.ellipse(0, 0, pr * 1.5, pr * 0.7, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = '#A855F7';
+      ctx.strokeStyle = isCustom ? (item.accentColor || '#F97316') : '#A855F7';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.ellipse(0, 0, pr * 1.2, pr * 0.52, 0.4, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#F43F5E';
+      ctx.fillStyle = isCustom ? '#FDE047' : '#F43F5E';
       ctx.beginPath();
       ctx.arc(pr * 1.4, 0, 2, 0, Math.PI * 2);
       ctx.fill();

@@ -23,6 +23,11 @@ interface CreatorPanelModalProps {
   onGrantOutfitCrates: (amount: number) => void;
   onGrantLeveledSuitCrates?: (amount: number) => void;
   onGrantSpecialCrates?: (amount: number) => void;
+  onGrantMythicCrates?: (amount: number) => void;
+  onGrantAllTrophyRewards?: () => void;
+  onGrantAllRedCrateItems?: () => void;
+  onAddCreatorTrophies?: (amount: number) => void;
+  onAddCreatorStreak?: (amount: number) => void;
   onTestRareDropAnimation: (suitId?: string) => void;
   peanutBank?: number;
   onAddPeanuts: (amount: number) => void;
@@ -86,6 +91,11 @@ export default function CreatorPanelModal({
   onGrantOutfitCrates,
   onGrantLeveledSuitCrates,
   onGrantSpecialCrates,
+  onGrantMythicCrates,
+  onGrantAllTrophyRewards,
+  onGrantAllRedCrateItems,
+  onAddCreatorTrophies,
+  onAddCreatorStreak,
   onTestRareDropAnimation,
   peanutBank = 0,
   onAddPeanuts,
@@ -289,7 +299,7 @@ export default function CreatorPanelModal({
                   onClick={() => {
                     onUnlockEverythingAllInOne();
                     setStatusNote(
-                      '100% HER ŞEY AÇILDI: Tüm normal/özel/siyah/smokin/seviyeli/gizli kostümler, 24 gizli eşya, tüm profil öğeleri, tüm gizli başarımlar ve 999.999 Fıstık buluta işlendi!'
+                      'YAPIMCI PAKETİ AÇILDI: Sezon Ligi ödülleri HARİÇ tüm kozmetikler, Kırmızı Kasa eşyaları, 24 gizli eşya, tüm profil öğeleri & başarımlar ve 999.999 Fıstık eklendi!'
                     );
                   }}
                   className="sm:col-span-2 p-4 rounded-xl bg-gradient-to-r from-amber-500/35 via-fuchsia-600/30 to-emerald-500/30 hover:from-amber-500/45 hover:to-emerald-500/40 border-2 border-amber-400 text-left transition-colors cursor-pointer flex items-center gap-3 shadow-lg"
@@ -297,10 +307,10 @@ export default function CreatorPanelModal({
                   <Crown className="w-6 h-6 text-amber-300 shrink-0" />
                   <div>
                     <div className="text-sm sm:text-base font-black text-amber-200">
-                      TEK TIKLA HER ŞEYİ AÇ (%100 Yapımcı Paketi)
+                      TEK TIKLA HER ŞEYİ AÇ (Sezon Ligi Hariç!)
                     </div>
                     <div className="text-xs text-amber-100/85">
-                      Marketteki + 24 Gizli Mahzen + 14/5 Kostümler + Siyah/İmparator + Profil + Tüm Başarımlar + Bulut Kaydı
+                      Lig ödülleri hariç tüm market + Kırmızı Kasa + Gizli Mahzen + Kupa + Profil + Başarım + Bulut Kaydı
                     </div>
                   </div>
                 </button>
@@ -310,18 +320,75 @@ export default function CreatorPanelModal({
                 type="button"
                 onClick={() => {
                   onGrantAllItems();
-                  setStatusNote('Tüm normal/mitik kozmetikler, max güçlendirmeler ve 99 kalkan verildi!');
+                  setStatusNote('Sezon Ligi ödülleri hariç tüm kozmetikler, gizli eşyalar, kupa ödülleri, max güçlendirmeler ve 99 kalkan verildi!');
                 }}
                 className="p-3.5 rounded-xl bg-purple-600/25 hover:bg-purple-600/35 border border-purple-400/60 text-left transition-colors cursor-pointer flex items-center gap-3"
               >
                 <Sparkles className="w-5 h-5 text-purple-300 shrink-0" />
                 <div>
-                  <div className="text-sm font-bold text-white">Bütün Eşyaları Ver</div>
+                  <div className="text-sm font-bold text-white">Bütün Eşyaları Ver (Lig Hariç)</div>
                   <div className="text-xs text-purple-200/80">
-                    Tüm Kozmetikler (Mitik dahil) + Max Güç & 99 Kalkan
+                    Lig hariç tüm Kozmetikler + Gizliler + Kupa + İsim Renkleri + Profil
                   </div>
                 </div>
               </button>
+
+              {onGrantAllTrophyRewards && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGrantAllTrophyRewards();
+                    setStatusNote('Kupa Yolu tüm kostüm, kozmetik, isim rengi & profil ödülleri + Seri Alev İzi açıldı! (Sezon Ligi hariç)');
+                  }}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-amber-500/25 via-yellow-600/20 to-slate-800 hover:from-amber-500/35 hover:to-yellow-600/30 border border-amber-400/75 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <Crown className="w-5 h-5 text-amber-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-amber-200">Kupa Yolu Kostüm &amp; Eşyalarını Aç</div>
+                    <div className="text-xs text-amber-100/80">
+                      14 Kupa kozmetiği + İsim renkleri + 20 profil ödülü + Seri izi
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {onUnlockAllSecretQuestsAndItems && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUnlockAllSecretQuestsAndItems();
+                    setStatusNote('Tüm 24 Gizli Kostüm & Eşya ve 16 Gizli Görev açıldı!');
+                  }}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-violet-600/30 via-fuchsia-700/25 to-slate-800 hover:from-violet-600/40 hover:to-fuchsia-700/35 border border-violet-400/75 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <Sparkles className="w-5 h-5 text-violet-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-violet-200">Tüm Gizli Kostüm &amp; Eşyaları Aç (24)</div>
+                    <div className="text-xs text-violet-100/80">
+                      Gizli Mahzen&apos;deki 24 gizli kostüm, cilt, gözlük ve şapkayı hemen aç
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {onGrantAllRedCrateItems && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGrantAllRedCrateItems();
+                    setStatusNote('Kırmızı Mitik Kasa’ya özel 15 efsanevi/mitik eşya doğrudan açıldı!');
+                  }}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-rose-600/30 via-red-800/25 to-slate-800 hover:from-rose-600/40 hover:to-red-800/35 border border-rose-400/75 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <Sparkles className="w-5 h-5 text-rose-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-rose-200">Kırmızı Kasa 15 Eşyasını Aç</div>
+                    <div className="text-xs text-rose-100/80">
+                      Kırmızı Mitik Kasadan çıkan 15 özel kozmetiği doğrudan verir
+                    </div>
+                  </div>
+                </button>
+              )}
 
               <div className="sm:col-span-2 p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/60 flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -484,6 +551,25 @@ export default function CreatorPanelModal({
                     <div className="text-sm font-bold text-amber-200">+10 Özel İmparator Kasası</div>
                     <div className="text-xs text-amber-100/80">
                       Kutu Çantana 10 adet %60 Özel Koleksiyon kasası ekler
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {onGrantMythicCrates && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGrantMythicCrates(10);
+                    setStatusNote('Kutu Çantana +10 Kırmızı Mitik Kasa eklendi! (15 Özel Eşya)');
+                  }}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-rose-700/35 via-red-900/35 to-amber-900/25 hover:from-rose-600/45 hover:to-red-800/45 border border-rose-400/80 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <Package className="w-5 h-5 text-rose-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-rose-200">+10 Kırmızı Mitik Kasa</div>
+                    <div className="text-xs text-rose-100/80">
+                      15 yeni Kırmızı Kasa Özel eşyasını düşüren Mitik Kasa
                     </div>
                   </div>
                 </button>
@@ -671,12 +757,57 @@ export default function CreatorPanelModal({
                   type="button"
                   onClick={() => {
                     onUnlockAllProfileItems();
-                    setStatusNote('Tüm profil çerçeveleri, arka planlar, rozetler, unvanlar ve efektler açıldı!');
+                    setStatusNote('Sezon Ligi ödülleri hariç tüm profil çerçeveleri, arka planlar, rozetler, unvanlar ve efektler açıldı!');
                   }}
                   className="p-3 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/60 text-left cursor-pointer"
                 >
-                  <div className="text-xs font-extrabold text-purple-200">Tüm Profil Çerçeve & Arka Planlarını Aç</div>
-                  <div className="text-[11px] text-purple-100/80">Animasyonlu çerçeveler, unvanlar, skor/giriş/zafer efektleri</div>
+                  <div className="text-xs font-extrabold text-purple-200">Tüm Profil Öğelerini Aç (Lig Hariç)</div>
+                  <div className="text-[11px] text-purple-100/80">Lig hariç tüm çerçeveler, unvanlar, skor/giriş/zafer efektleri</div>
+                </button>
+              )}
+
+              {onAddCreatorTrophies && (
+                <div className="p-3 rounded-xl bg-amber-500/20 border border-amber-400/60 flex flex-col gap-2">
+                  <div>
+                    <div className="text-xs font-extrabold text-amber-200">Kupa Yolu Kupa Ekle</div>
+                    <div className="text-[11px] text-amber-100/80">1000 basamaklı Kupa Yolunu hızlı test et</div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddCreatorTrophies(2500);
+                        setStatusNote('+2.500 Kupa eklendi!');
+                      }}
+                      className="py-1.5 px-2 rounded-lg bg-amber-400/25 hover:bg-amber-400/35 border border-amber-400/50 text-[11px] font-mono-num font-extrabold text-amber-100 cursor-pointer"
+                    >
+                      +2.500 Kupa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddCreatorTrophies(150000);
+                        setStatusNote('+150.000 Kupa eklendi!');
+                      }}
+                      className="py-1.5 px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[11px] font-mono-num font-black text-slate-950 cursor-pointer"
+                    >
+                      +150.000 Kupa
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {onAddCreatorStreak && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddCreatorStreak(5);
+                    setStatusNote('Aktif Serine +5 Galibiyet Serisi eklendi!');
+                  }}
+                  className="p-3 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/60 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-orange-200">+5 Aktif Seri Ekle</div>
+                  <div className="text-[11px] text-orange-100/80">Sol üst seri sayacı ve Seri Rekor ödüllerini test et</div>
                 </button>
               )}
 

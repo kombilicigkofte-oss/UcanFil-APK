@@ -8,6 +8,8 @@ export interface NameColorDefinition {
   colorsLabel: string;
   fastAnimation?: boolean;
   swatchGradient: string;
+  leagueOnly?: boolean;
+  trophyRoadOnly?: boolean;
 }
 
 export const NAME_COLOR_TIER_LABELS: Record<
@@ -339,14 +341,46 @@ export const NAME_COLOR_CATALOG: NameColorDefinition[] = [
     name: 'Altın Şampiyon (Lig)',
     tier: 'legendary',
     cost: 0,
+    leagueOnly: true,
     colorsLabel: 'Şampanya Altın · Güneş · Kehribar',
     swatchGradient: 'linear-gradient(90deg, #fef08a, #facc15, #f59e0b, #ffffff)',
+  },
+  {
+    id: 'nc_league_platinum',
+    name: 'Platin Şimşek (Lig)',
+    tier: 'legendary',
+    cost: 0,
+    leagueOnly: true,
+    colorsLabel: 'Platin Beyaz · Turkuaz · Buz Mavisi',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #e0f2fe, #2dd4bf, #38bdf8, #ffffff)',
+  },
+  {
+    id: 'nc_league_diamond',
+    name: 'Elmas Kristal (Lig)',
+    tier: 'mythic',
+    cost: 0,
+    leagueOnly: true,
+    colorsLabel: 'Saf Elmas · Gök Mavisi · Çivit',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #ffffff, #38bdf8, #818cf8, #e0f2fe)',
+  },
+  {
+    id: 'nc_league_master',
+    name: 'Usta Yıldız (Lig)',
+    tier: 'emperor',
+    cost: 0,
+    leagueOnly: true,
+    colorsLabel: 'Kozmik Mor · Altın · Fuşya',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #a855f7, #fde047, #ec4899, #c084fc)',
   },
   {
     id: 'nc_league_legend',
     name: 'Efsanevi Yakut (Lig)',
     tier: 'emperor',
     cost: 0,
+    leagueOnly: true,
     colorsLabel: 'Yakut · Kraliyet Altını · Beyaz Işık',
     fastAnimation: true,
     swatchGradient: 'linear-gradient(90deg, #f43f5e, #facc15, #ffffff, #e11d48)',
@@ -356,6 +390,7 @@ export const NAME_COLOR_CATALOG: NameColorDefinition[] = [
     name: 'Kupa Altını (Kupa Yolu)',
     tier: 'legendary',
     cost: 0,
+    trophyRoadOnly: true,
     colorsLabel: 'Altın · Turkuaz · Elmas',
     swatchGradient: 'linear-gradient(90deg, #fde047, #38bdf8, #f59e0b, #ffffff)',
   },
@@ -364,9 +399,30 @@ export const NAME_COLOR_CATALOG: NameColorDefinition[] = [
     name: 'Astral Kupa (Kupa Yolu)',
     tier: 'emperor',
     cost: 0,
+    trophyRoadOnly: true,
     colorsLabel: 'Mor Nebüla · Altın · Cyan Prizma',
     fastAnimation: true,
     swatchGradient: 'linear-gradient(90deg, #c084fc, #facc15, #22d3ee, #f43f5e)',
+  },
+  {
+    id: 'nc_trophy_solar',
+    name: 'Güneş Kupa Alevi (Kupa Yolu)',
+    tier: 'emperor',
+    cost: 0,
+    trophyRoadOnly: true,
+    colorsLabel: 'Güneş Altını · Kor · Beyaz Kıvılcım',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #f97316, #fde047, #ffffff, #ef4444)',
+  },
+  {
+    id: 'nc_trophy_eternal',
+    name: 'Ebedi Kupa Yıldızı (1000. Basamak)',
+    tier: 'emperor',
+    cost: 0,
+    trophyRoadOnly: true,
+    colorsLabel: 'Elmas · Altın · Mor · Kızıl Spektrum',
+    fastAnimation: true,
+    swatchGradient: 'linear-gradient(90deg, #ffffff, #facc15, #22d3ee, #c084fc, #f43f5e)',
   },
 ];
 
