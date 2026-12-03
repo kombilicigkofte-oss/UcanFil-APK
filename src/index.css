@@ -614,11 +614,102 @@
   animation: dolapPillEnter 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes celebBackdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes celebCardAscend {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 34px, 0) scale(0.8) rotate(-1.5deg);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1.04) rotate(0.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes celebToastDrop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(0.86);
+  }
+  55% {
+    opacity: 1;
+    transform: translate3d(0, 4px, 0) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes celebCrestBounce {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-14deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.18) rotate(5deg);
+  }
+  82% {
+    transform: scale(0.95) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes celebSparkDrift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.5) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 20px), var(--ty, -42px), 0) scale(1.15) rotate(140deg);
+  }
+}
+
+.animate-celeb-backdrop {
+  animation: celebBackdropIn 0.24s ease-out both;
+}
+
+.animate-celeb-card {
+  animation: celebCardAscend 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-celeb-toast {
+  animation: celebToastDrop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-celeb-crest {
+  animation: celebCrestBounce 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.animate-celeb-spark {
+  animation: celebSparkDrift 1.45s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-level-card,
   .animate-level-badge,
   .animate-level-badge-delayed,
   .animate-level-float,
+  .animate-celeb-card,
+  .animate-celeb-toast,
+  .animate-celeb-crest,
+  .animate-celeb-spark,
   .avatar-frame-spin,
   .avatar-frame-spin-fast,
   .avatar-frame-pulse,

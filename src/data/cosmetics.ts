@@ -139,6 +139,7 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
 
   // ================= SKINS =================
   { id: 'skin_classic', category: 'skin', name: 'Savan Grisi', rarity: 'common', cost: 0, previewColor: '#94A3B8', shape: 'solid' },
+  { id: 'skin_savanna_deluxe', category: 'skin', name: 'Savan İncisi', rarity: 'common', cost: 0, previewColor: '#B8C7DC', shape: 'classic_deluxe', accentColor: '#F43F5E', isNew: true },
   { id: 'skin_pitch_black', category: 'skin', name: 'Zifiri Siyah', rarity: 'epic', cost: 120, previewColor: '#000000', shape: 'pitch_black', accentColor: '#09090B' },
   { id: 'skin_pink', category: 'skin', name: 'Pamuk Şeker', rarity: 'common', cost: 22, previewColor: '#F472B6', shape: 'solid' },
   { id: 'skin_sky', category: 'skin', name: 'Gökyüzü Mavisi', rarity: 'common', cost: 22, previewColor: '#38BDF8', shape: 'solid' },
@@ -206,6 +207,7 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
   { id: 'suit_pharaoh', category: 'suit', name: 'Altın Firavun Zırhı', rarity: 'mythic', cost: 0, dropOnly: true, dropRateChance: 1 / 70000, hiddenUntilUnlocked: true, dropRateLabel: "70.000'de 1 - Kıyafet Kasası", previewColor: '#F59E0B', shape: 'pharaoh', accentColor: '#0284C7' },
   { id: 'suit_king', category: 'suit', name: 'İmparator Pelerini', rarity: 'mythic', cost: 0, dropOnly: true, dropRateChance: 1 / 85000, hiddenUntilUnlocked: true, dropRateLabel: "85.000'de 1 - Kıyafet Kasası", previewColor: '#581C87', shape: 'king_robe', accentColor: '#FDE047' },
   { id: 'suit_tuxedo', category: 'suit', name: 'Kraliyet Smokin', rarity: 'mythic', cost: 0, dropOnly: true, dropRateChance: 1 / 100000, hiddenUntilUnlocked: true, dropRateLabel: "100.000'de 1 - Kutu", previewColor: '#0F172A', shape: 'tuxedo', accentColor: '#F8FAFC' },
+  { id: 'suit_tony_montana', category: 'suit', name: 'Tony Montana Beyaz Takım', rarity: 'mythic', cost: 0, dropOnly: true, hiddenUntilUnlocked: true, creatorOnly: true, dropRateLabel: 'Sadece Yapımcıya Özel', previewColor: '#F8FAFC', shape: 'tony_montana', accentColor: '#DC2626', isNew: true },
   { id: 'suit_golden_rings', category: 'suit', name: 'Altın Halka İmparator Zırhı', rarity: 'mythic', cost: 1100, previewColor: '#F59E0B', shape: 'golden_rings', accentColor: '#FEF08A', isSpecial: true },
   { id: 'suit_fisherman_coat', category: 'suit', name: 'Sarı Balıkçı Yağmurluğu', rarity: 'epic', cost: 145, previewColor: '#FACC15', shape: 'fisherman_coat', accentColor: '#1E3A8A', isNew: true },
   { id: 'suit_diver_pro', category: 'suit', name: 'Derin Dalış Zırhı', rarity: 'legendary', cost: 240, previewColor: '#0284C7', shape: 'diver_pro', accentColor: '#FACC15', isNew: true },
@@ -1192,7 +1194,7 @@ export const DEFAULT_COSMETIC_BY_CATEGORY: Record<CosmeticItem['category'], stri
 };
 
 export function getCosmeticSellPrice(item: CosmeticItem): number {
-  if (item.cost <= 0 || item.dropOnly || item.secretQuestOnly) return 0;
+  if (item.cost <= 0 || item.dropOnly || item.secretQuestOnly || item.creatorOnly) return 0;
   return Math.max(1, Math.floor(item.cost * 0.5));
 }
 
@@ -1236,6 +1238,7 @@ export function getCosmeticOwnershipSummary(unlockedIds: string[]): CosmeticOwne
   let totalCollectibles = 0;
 
   for (const item of COSMETIC_CATALOG) {
+    if (item.creatorOnly) continue;
     const isOwned = unlockedSet.has(item.id);
     if (item.secretQuestOnly) {
       if (isOwned) {

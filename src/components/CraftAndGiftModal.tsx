@@ -151,7 +151,8 @@ export default function CraftAndGiftModal({
         !(item.cost === 0 && !item.dropOnly && !item.redCrateOnly) &&
         !item.secretQuestOnly &&
         !item.leagueOnly &&
-        !item.trophyRoadOnly
+        !item.trophyRoadOnly &&
+        !item.creatorOnly
     );
   }, [equippedSet, recipeKey, unlockedSet]);
 

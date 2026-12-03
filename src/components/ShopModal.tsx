@@ -93,6 +93,7 @@ interface ShopModalProps {
   onBuyShield: (amount: number, cost: number) => void;
   onUltraRareDrop?: (item: CosmeticItem) => void;
   graphicsQuality?: 'low' | 'medium' | 'high';
+  isCreator?: boolean;
 }
 
 export default function ShopModal({
@@ -124,6 +125,7 @@ export default function ShopModal({
   onBuyShield,
   onUltraRareDrop,
   graphicsQuality = 'medium',
+  isCreator = false,
 }: ShopModalProps) {
   const [activeTab, setActiveTab] = useState<ShopTab>(initialTab || 'market');
   const [last2DTab, setLast2DTab] = useState<Exclude<ShopTab, '3d'>>('market');
@@ -192,6 +194,7 @@ export default function ShopModal({
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return COSMETIC_CATALOG.filter((item) => {
+      if (item.creatorOnly && (!isCreator || !unlockedSet.has(item.id))) return false;
       if (item.secretQuestOnly && !unlockedSet.has(item.id)) return false;
       if (item.hiddenUntilUnlocked && !unlockedSet.has(item.id)) return false;
       if (categoryFilter === 'leveled') {
@@ -215,7 +218,7 @@ export default function ShopModal({
       if (q && !item.name.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [categoryFilter, gameMode, onlyUnlocked, rarityFilter, searchQuery, unlockedSet]);
+  }, [categoryFilter, gameMode, isCreator, onlyUnlocked, rarityFilter, searchQuery, unlockedSet]);
 
   const filteredNameColors = useMemo(() => {
     const q = nameSearchQuery.trim().toLowerCase();
@@ -235,7 +238,7 @@ export default function ShopModal({
 
   const spinnerPool = useMemo(() => {
     const publicCatalog = COSMETIC_CATALOG.filter(
-      (c) => !c.secretQuestOnly && (!c.hiddenUntilUnlocked || unlockedSet.has(c.id))
+      (c) => !c.creatorOnly && !c.secretQuestOnly && (!c.hiddenUntilUnlocked || unlockedSet.has(c.id))
     );
     const selectable = publicCatalog.filter((c) => c.cost > 0 && !c.dropOnly);
     if (caseModalState.tier === 'leveled_outfit') {
@@ -445,14 +448,22 @@ export default function ShopModal({
               className={`text-[11px] font-bold px-2 py-0.5 rounded border shrink-0 ${
                 gameMode === 'leveled'
                   ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
-                  : 'bg-sky-500/15 border-sky-400/50 text-sky-300'
+                  : gameMode === 'league'
+                    ? 'bg-indigo-500/15 border-indigo-400/50 text-indigo-300'
+                    : 'bg-sky-500/15 border-sky-400/50 text-sky-300'
               }`}
             >
-              {gameMode === 'leveled' ? 'Seviyeli Fil' : 'Klasik Fil'}
+              {gameMode === 'leveled' ? 'Seviyeli Fil' : gameMode === 'league' ? 'Lig Fili' : 'Klasik Fil'}
             </span>
-            {gameMode === 'leveled' ? (
-              <span className="py-1 px-2.5 rounded-md text-[11px] font-bold bg-emerald-400/20 border border-emerald-400/50 text-emerald-200">
-                {BODY_TYPE_CONFIGS.normal.label} (Otomatik)
+            {gameMode === 'leveled' || gameMode === 'league' ? (
+              <span
+                className={`py-1 px-2.5 rounded-md text-[11px] font-bold border ${
+                  gameMode === 'league'
+                    ? 'bg-indigo-400/20 border-indigo-400/50 text-indigo-200'
+                    : 'bg-emerald-400/20 border-emerald-400/50 text-emerald-200'
+                }`}
+              >
+                {BODY_TYPE_CONFIGS.normal.label} (Dereceli Sabit)
               </span>
             ) : (
               <div className="grid grid-cols-3 gap-1 p-0.5 bg-slate-800 rounded-lg flex-1 max-w-[220px]">
@@ -554,6 +565,7 @@ export default function ShopModal({
                 equipped={equipped}
                 crateInventory={crateInventory}
                 graphicsQuality={graphicsQuality}
+                isCreator={isCreator}
                 onSelectOrBuyCosmetic={onSelectOrBuyCosmetic}
                 onOpenCrate={handleCrate}
                 onBuySingleCrate={(tier) => handleBuyCratePack(tier, 1)}

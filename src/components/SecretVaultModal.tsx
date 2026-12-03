@@ -206,7 +206,9 @@ export default function SecretVaultModal({
                   ? `Önizleme: ${previewItem.name}`
                   : gameMode === 'leveled'
                     ? 'Seviyeli Filin · Mahzen Görünümü'
-                    : 'Klasik Filin · Mahzen Görünümü'}
+                    : gameMode === 'league'
+                      ? 'Lig Filin · Mahzen Görünümü'
+                      : 'Klasik Filin · Mahzen Görünümü'}
               </div>
               <div className="text-[11px] text-violet-200/85 truncate mt-0.5">
                 {previewItem

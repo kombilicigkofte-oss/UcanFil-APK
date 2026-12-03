@@ -76,11 +76,53 @@ export const WEATHER_PHASE_CONFIGS: Record<DynamicWeatherType, WeatherPhaseConfi
     badgeColor: '#F472B6',
     bannerText: 'METEOR FIRTINASI! Çifte Fıstık Yağmuru Başladı!',
   },
+  gale_thermals: {
+    id: 'gale_thermals',
+    label: 'Termal Rüzgar Akımı',
+    shortLabel: 'Termal Rüzgar',
+    bonusLabel: '+1F & Her 2 Geçit',
+    peanutBonus: 1,
+    pipeIntervalBonus: 2,
+    pipeBonusPeanuts: 1,
+    badgeColor: '#38BDF8',
+    bannerText: 'Termal Rüzgar Esti! Kulak Paraşütüyle Süzül, Gülleyle Kristal Kır!',
+  },
+  sky_lanterns: {
+    id: 'sky_lanterns',
+    label: 'Gök Feneri Esintisi',
+    shortLabel: 'Gök Feneri',
+    bonusLabel: '+1F & Her 2 Halka',
+    peanutBonus: 1,
+    pipeIntervalBonus: 2,
+    pipeBonusPeanuts: 1,
+    badgeColor: '#F472B6',
+    bannerText: 'Gök Feneri Gecesi! Hortumunla Halkalara Tutunup Savrul!',
+  },
 };
 
 /**
- * Computes active weather phase smoothly during gameplay based on score (Classic/TimeAttack)
- * or elapsed seconds (when Boss Arena stays at 0 score).
+ * Picks one calm, steady weather phase for an entire run when dynamic weather is enabled
+ * so weather does not flip back and forth mid-flight.
+ */
+export function pickSteadyWeatherForRun(enabled: boolean, runSeed = 0): DynamicWeatherType {
+  if (!enabled) return 'clear';
+  const safeSeed = Math.abs(Math.floor(runSeed || 0));
+  // Weighted calm distribution: clear is most frequent, others rotate steadily across runs
+  const weightedPool: DynamicWeatherType[] = [
+    'clear',
+    'sunset_glow',
+    'clear',
+    'rain_storm',
+    'starry_night',
+    'clear',
+    'sunset_glow',
+    'meteor_shower',
+  ];
+  return weightedPool[safeSeed % weightedPool.length];
+}
+
+/**
+ * Legacy helper kept with much slower milestones (every 60 points / 120s) so weather stays steady.
  */
 export function getDynamicWeatherForRun(params: {
   enabled: boolean;
@@ -89,9 +131,8 @@ export function getDynamicWeatherForRun(params: {
   isBossActive?: boolean;
 }): DynamicWeatherType {
   if (!params.enabled) return 'clear';
-  // Switch weather roughly every 10 points or every 18 seconds of flight
-  const scoreStep = Math.floor(Math.max(0, params.score) / 10);
-  const timeStep = Math.floor(Math.max(0, params.elapsedSec) / 18);
+  const scoreStep = Math.floor(Math.max(0, params.score) / 60);
+  const timeStep = Math.floor(Math.max(0, params.elapsedSec) / 120);
   const combinedStep = params.isBossActive ? timeStep + 2 : Math.max(scoreStep, timeStep);
   const idx = combinedStep % WEATHER_PHASE_ORDER.length;
   return WEATHER_PHASE_ORDER[idx];

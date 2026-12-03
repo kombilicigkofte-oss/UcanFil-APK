@@ -1,8 +1,30 @@
+export type LevelCompleteSoundStyle =
+  | 'random'
+  | 'imperial_brass'
+  | 'tropical_marimba'
+  | 'arcade_synth'
+  | 'celestial_harp'
+  | 'royal_taiko';
+
+export const LEVEL_COMPLETE_SOUND_OPTIONS: {
+  id: LevelCompleteSoundStyle;
+  label: string;
+  desc: string;
+}[] = [
+  { id: 'random', label: 'Karışık (5 Tema)', desc: 'Her bölümde sırayla değişir' },
+  { id: 'imperial_brass', label: 'İmparatorluk', desc: 'Görkemli zafer fanfarı' },
+  { id: 'tropical_marimba', label: 'Savan Karnavalı', desc: 'Neşeli marimba ritmi' },
+  { id: 'arcade_synth', label: 'Neon Arcade', desc: 'Retro synth & lazer zili' },
+  { id: 'celestial_harp', label: 'Gök Arpi', desc: 'Büyülü arp & çan esintisi' },
+  { id: 'royal_taiko', label: 'Destansı Davul', desc: 'Güçlü taiko & zafer akoru' },
+];
+
 export interface AudioSettings {
   sfxEnabled: boolean;
   sfxVolume: number; // 0..1
   musicEnabled: boolean;
   musicVolume: number; // 0..1
+  levelCompleteStyle?: LevelCompleteSoundStyle;
 }
 
 const AUDIO_SETTINGS_KEY = 'ucan_fil_audio_settings_v1';
@@ -12,7 +34,19 @@ const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   sfxVolume: 0.75,
   musicEnabled: true,
   musicVolume: 0.4,
+  levelCompleteStyle: 'random',
 };
+
+function isValidLevelCompleteStyle(v: unknown): v is LevelCompleteSoundStyle {
+  return (
+    v === 'random' ||
+    v === 'imperial_brass' ||
+    v === 'tropical_marimba' ||
+    v === 'arcade_synth' ||
+    v === 'celestial_harp' ||
+    v === 'royal_taiko'
+  );
+}
 
 function clamp01(v: number): number {
   if (!Number.isFinite(v)) return 0.5;
@@ -30,6 +64,9 @@ function loadStoredAudioSettings(): AudioSettings {
       sfxVolume: clamp01(typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : 0.75),
       musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : true,
       musicVolume: clamp01(typeof parsed.musicVolume === 'number' ? parsed.musicVolume : 0.4),
+      levelCompleteStyle: isValidLevelCompleteStyle(parsed.levelCompleteStyle)
+        ? parsed.levelCompleteStyle
+        : 'random',
     };
   } catch {
     return { ...DEFAULT_AUDIO_SETTINGS };
@@ -54,6 +91,7 @@ class SoundEngine {
   private musicTimerId: number | null = null;
   private musicStep: number = 0;
   private userUnlocked: boolean = false;
+  private levelCompleteCycleIdx: number = 0;
 
   constructor() {
     if (typeof document !== 'undefined') {
@@ -160,6 +198,9 @@ class SoundEngine {
         typeof partial.musicVolume === 'number'
           ? clamp01(partial.musicVolume)
           : this.settings.musicVolume,
+      levelCompleteStyle: isValidLevelCompleteStyle(partial.levelCompleteStyle)
+        ? partial.levelCompleteStyle
+        : this.settings.levelCompleteStyle || 'random',
     };
     saveAudioSettings(this.settings);
     if (!this.settings.sfxEnabled && !this.settings.musicEnabled) {
@@ -653,8 +694,223 @@ class SoundEngine {
     });
   }
 
-  public playLevelComplete(isBoss = false) {
+  public playLevelComplete(
+    isBoss = false,
+    overrideStyle?: Exclude<LevelCompleteSoundStyle, 'random'>
+  ) {
+    const styles: Exclude<LevelCompleteSoundStyle, 'random'>[] = [
+      'imperial_brass',
+      'tropical_marimba',
+      'arcade_synth',
+      'celestial_harp',
+      'royal_taiko',
+    ];
+    let chosen: Exclude<LevelCompleteSoundStyle, 'random'>;
+    if (overrideStyle) {
+      chosen = overrideStyle;
+    } else if (
+      this.settings.levelCompleteStyle &&
+      this.settings.levelCompleteStyle !== 'random'
+    ) {
+      chosen = this.settings.levelCompleteStyle;
+    } else {
+      chosen = styles[this.levelCompleteCycleIdx % styles.length];
+      this.levelCompleteCycleIdx = (this.levelCompleteCycleIdx + 1) % styles.length;
+    }
+
     this.safePlay((ctx, now, dest) => {
+      if (chosen === 'tropical_marimba') {
+        // 2. Savan Marimba Karnavalı: bouncy calypso marimba + sub-bass + sunny flute sparkle
+        const marimbaRiff: { freq: number; time: number; dur: number; vol: number }[] = [
+          { freq: 523.25, time: 0.0, dur: 0.14, vol: 0.22 },
+          { freq: 659.25, time: 0.11, dur: 0.14, vol: 0.22 },
+          { freq: 783.99, time: 0.22, dur: 0.16, vol: 0.24 },
+          { freq: 1046.5, time: 0.34, dur: 0.22, vol: 0.26 },
+          { freq: 880.0, time: 0.54, dur: 0.14, vol: 0.21 },
+          { freq: 987.77, time: 0.66, dur: 0.14, vol: 0.22 },
+          { freq: 1046.5, time: 0.78, dur: 0.28, vol: 0.25 },
+          { freq: 783.99, time: 1.06, dur: 0.14, vol: 0.2 },
+          { freq: 1046.5, time: 1.18, dur: 0.14, vol: 0.23 },
+          { freq: 1318.51, time: 1.3, dur: 0.22, vol: 0.25 },
+          { freq: 1567.98, time: 1.5, dur: 0.55, vol: 0.27 },
+          { freq: 2093.0, time: 1.62, dur: 0.65, vol: 0.17 },
+        ];
+        marimbaRiff.forEach((n) => {
+          const osc = ctx.createOscillator();
+          const harm = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          harm.type = 'triangle';
+          osc.frequency.setValueAtTime(n.freq, now + n.time);
+          harm.frequency.setValueAtTime(n.freq * 2, now + n.time);
+          gain.gain.setValueAtTime(0.001, now + n.time);
+          gain.gain.linearRampToValueAtTime(n.vol, now + n.time + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + n.time + n.dur);
+          osc.connect(gain);
+          harm.connect(gain);
+          gain.connect(dest);
+          osc.start(now + n.time);
+          harm.start(now + n.time);
+          osc.stop(now + n.time + n.dur + 0.03);
+          harm.stop(now + n.time + n.dur + 0.03);
+        });
+        [
+          { f: 130.81, t: 0.0, d: 0.34 },
+          { f: 196.0, t: 0.34, d: 0.34 },
+          { f: 174.61, t: 0.78, d: 0.34 },
+          { f: 130.81, t: 1.5, d: 0.72 },
+        ].forEach((b) => {
+          const bass = ctx.createOscillator();
+          const bg = ctx.createGain();
+          bass.type = 'triangle';
+          bass.frequency.setValueAtTime(b.f, now + b.t);
+          bg.gain.setValueAtTime(0.001, now + b.t);
+          bg.gain.linearRampToValueAtTime(0.18, now + b.t + 0.02);
+          bg.gain.exponentialRampToValueAtTime(0.001, now + b.t + b.d);
+          bass.connect(bg);
+          bg.connect(dest);
+          bass.start(now + b.t);
+          bass.stop(now + b.t + b.d + 0.03);
+        });
+        return;
+      }
+
+      if (chosen === 'arcade_synth') {
+        // 3. Neon Arcade Zaferi: crisp retro synthwave arpeggio + power chords
+        const lead: { freq: number; time: number; dur: number; vol: number }[] = [
+          { freq: 440.0, time: 0.0, dur: 0.11, vol: 0.16 },
+          { freq: 554.37, time: 0.09, dur: 0.11, vol: 0.16 },
+          { freq: 659.25, time: 0.18, dur: 0.11, vol: 0.17 },
+          { freq: 880.0, time: 0.27, dur: 0.2, vol: 0.19 },
+          { freq: 739.99, time: 0.48, dur: 0.12, vol: 0.17 },
+          { freq: 880.0, time: 0.6, dur: 0.12, vol: 0.18 },
+          { freq: 987.77, time: 0.72, dur: 0.22, vol: 0.2 },
+          { freq: 1174.66, time: 0.96, dur: 0.14, vol: 0.19 },
+          { freq: 1318.51, time: 1.1, dur: 0.14, vol: 0.2 },
+          { freq: 1760.0, time: 1.24, dur: 0.68, vol: 0.22 },
+        ];
+        lead.forEach((n) => {
+          const osc = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(n.freq, now + n.time);
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(2600, now + n.time);
+          filter.frequency.exponentialRampToValueAtTime(1100, now + n.time + n.dur);
+          gain.gain.setValueAtTime(0.001, now + n.time);
+          gain.gain.linearRampToValueAtTime(n.vol, now + n.time + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + n.time + n.dur);
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(dest);
+          osc.start(now + n.time);
+          osc.stop(now + n.time + n.dur + 0.03);
+        });
+        [440.0, 554.37, 659.25, 880.0].forEach((cf) => {
+          const pad = ctx.createOscillator();
+          const pg = ctx.createGain();
+          pad.type = 'triangle';
+          pad.frequency.setValueAtTime(cf, now + 1.24);
+          pg.gain.setValueAtTime(0.001, now + 1.24);
+          pg.gain.linearRampToValueAtTime(0.08, now + 1.28);
+          pg.gain.exponentialRampToValueAtTime(0.001, now + 2.05);
+          pad.connect(pg);
+          pg.connect(dest);
+          pad.start(now + 1.24);
+          pad.stop(now + 2.08);
+        });
+        return;
+      }
+
+      if (chosen === 'celestial_harp') {
+        // 4. Gök Tapınağı Arpi: dreamy shimmering pentatonic harp + ethereal choir chord
+        const harpScale = [
+          523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 2093.0,
+        ];
+        harpScale.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const bell = ctx.createOscillator();
+          const g = ctx.createGain();
+          const t = now + idx * 0.085;
+          osc.type = 'sine';
+          bell.type = 'triangle';
+          osc.frequency.setValueAtTime(f, t);
+          bell.frequency.setValueAtTime(f * 2, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.16, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+          osc.connect(g);
+          bell.connect(g);
+          g.connect(dest);
+          osc.start(t);
+          bell.start(t);
+          osc.stop(t + 0.75);
+          bell.stop(t + 0.75);
+        });
+        // Warm celestial pad swell underneath
+        [261.63, 392.0, 523.25, 659.25].forEach((pf) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(pf, now + 0.1);
+          g.gain.setValueAtTime(0.001, now + 0.1);
+          g.gain.linearRampToValueAtTime(0.075, now + 0.55);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 2.15);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(now + 0.1);
+          osc.stop(now + 2.2);
+        });
+        return;
+      }
+
+      if (chosen === 'royal_taiko') {
+        // 5. Destansı Davul & Koro: ceremonial drum hits + heroic victory horn blast
+        const drumHits = [0.0, 0.24, 0.48, 0.62, 0.92, 1.32];
+        drumHits.forEach((tOff, i) => {
+          const drum = ctx.createOscillator();
+          const dg = ctx.createGain();
+          drum.type = 'sine';
+          const baseF = i === drumHits.length - 1 ? 165 : 132;
+          drum.frequency.setValueAtTime(baseF, now + tOff);
+          drum.frequency.exponentialRampToValueAtTime(42, now + tOff + 0.22);
+          dg.gain.setValueAtTime(i === drumHits.length - 1 ? 0.34 : 0.25, now + tOff);
+          dg.gain.exponentialRampToValueAtTime(0.001, now + tOff + 0.25);
+          drum.connect(dg);
+          dg.connect(dest);
+          drum.start(now + tOff);
+          drum.stop(now + tOff + 0.27);
+        });
+        const brassNotes: { freqs: number[]; t: number; dur: number; vol: number }[] = [
+          { freqs: [392.0, 493.88, 587.33], t: 0.0, dur: 0.38, vol: 0.09 },
+          { freqs: [440.0, 554.37, 659.25], t: 0.48, dur: 0.38, vol: 0.09 },
+          { freqs: [523.25, 659.25, 783.99], t: 0.92, dur: 0.34, vol: 0.1 },
+          { freqs: [587.33, 739.99, 880.0, 1174.66], t: 1.32, dur: 1.05, vol: 0.11 },
+        ];
+        brassNotes.forEach((bn) => {
+          bn.freqs.forEach((f) => {
+            const osc = ctx.createOscillator();
+            const filter = ctx.createBiquadFilter();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(f, now + bn.t);
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1750, now + bn.t);
+            g.gain.setValueAtTime(0.001, now + bn.t);
+            g.gain.linearRampToValueAtTime(bn.vol, now + bn.t + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.001, now + bn.t + bn.dur);
+            osc.connect(filter);
+            filter.connect(g);
+            g.connect(dest);
+            osc.start(now + bn.t);
+            osc.stop(now + bn.t + bn.dur + 0.03);
+          });
+        });
+        return;
+      }
+
+      // 1. Imperial Brass Fanfare (default / imperial_brass)
       const chords: { freqs: number[]; bass: number; start: number; dur: number }[] = [
         { freqs: [349.23, 440.0, 523.25], bass: 174.61, start: 0.0, dur: 0.56 },
         { freqs: [392.0, 493.88, 587.33], bass: 196.0, start: 0.54, dur: 0.56 },

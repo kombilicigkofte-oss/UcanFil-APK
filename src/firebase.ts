@@ -821,7 +821,10 @@ function parseCloudUserProgressDoc(data: Record<string, unknown>): CloudUserProg
       data.preferredDifficulty === 'easy' || data.preferredDifficulty === 'turbo'
         ? data.preferredDifficulty
         : 'classic',
-    preferredGameMode: data.preferredGameMode === 'leveled' ? 'leveled' : 'classic',
+    preferredGameMode:
+      data.preferredGameMode === 'leveled' || data.preferredGameMode === 'league'
+        ? data.preferredGameMode
+        : 'classic',
     unlockedLevel: Math.max(1, Math.min(9999, Math.floor(Number(data.unlockedLevel) || 1))),
     completedLevels: Math.max(0, Math.min(9999, Math.floor(Number(data.completedLevels) || 0))),
     bestLevelScore: Math.max(0, Math.min(999999, Math.floor(Number(data.bestLevelScore) || 0))),

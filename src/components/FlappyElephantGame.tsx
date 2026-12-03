@@ -20,8 +20,6 @@ import {
   LogIn,
   LogOut,
   Map as MapIcon,
-  Maximize2,
-  Minimize2,
   Moon,
   Package,
   Pause,
@@ -40,6 +38,7 @@ import {
   UserCheck,
   Volume2,
   VolumeX,
+  Wind,
 } from 'lucide-react';
 import {
   COSMETIC_BY_ID,
@@ -128,6 +127,9 @@ import CraftAndGiftModal from './CraftAndGiftModal';
 import CreatorPanelModal from './CreatorPanelModal';
 import DailyArenaModal from './DailyArenaModal';
 import DailyLoginModal from './DailyLoginModal';
+import ProgressionCelebrationOverlay, {
+  ProgressionCelebrationItem,
+} from './ProgressionCelebrationOverlay';
 import SecretVaultModal from './SecretVaultModal';
 import {
   TIME_ATTACK_DURATION_SEC,
@@ -136,13 +138,15 @@ import {
   getTodayDailyBossConfig,
   sanitizeDailyArenaState,
 } from '../data/dailyArena';
-import { WEATHER_PHASE_CONFIGS, getDynamicWeatherForRun } from '../data/weather';
+import { WEATHER_PHASE_CONFIGS, pickSteadyWeatherForRun } from '../data/weather';
 import {
   LEAGUE_TIERS,
   LEAGUE_TIER_BY_ID,
   LeagueRewardGrant,
   calculateRunLeaguePointsDelta,
   getHigherLeagueTier,
+  getLeagueArenaRules,
+  getLeagueDivisionLabel,
   getLeagueProgressDetails,
   getLeagueTierForPoints,
   rolloverSeasonLeagueState,
@@ -203,8 +207,11 @@ import {
   GameMode,
   GameState,
   GameUser,
+  LEVELED_PLAY_STYLE_CONFIGS,
   LeaderboardEntry,
   LeveledLeaderboardEntry,
+  LeveledPlayStyle,
+  LeveledPlayVisualState,
   Particle,
   PeanutBonus,
   PipePair,
@@ -217,6 +224,9 @@ import {
   SavedCharacterPreset,
   SeasonLeagueState,
   SecretQuestProgressState,
+  SkyAnchorRing,
+  StormCloudHazard,
+  ThermalBarrierGate,
   TrophyRoadState,
   UpgradesState,
   WORLD_HEIGHT,
@@ -224,6 +234,8 @@ import {
   WinStreakState,
   LeagueTierId,
 } from '../types/game';
+
+const LEVELED_PLAY_STYLE_STORAGE_KEY = 'ucanfil_leveled_play_style_v1';
 import {
   DailyQuestDefinition,
   DailyQuestsState,
@@ -264,6 +276,7 @@ import AchievementsModal from './AchievementsModal';
 import { ChapterIslandsModal, ChapterIslandsStrip } from './ChapterIslandsMenu';
 import DailyQuestsModal from './DailyQuestsModal';
 import CosmeticSellModal from './CosmeticSellModal';
+import GameIntroOverlay from './GameIntroOverlay';
 import GuestNameModal from './GuestNameModal';
 import LeaderboardModal from './LeaderboardModal';
 import PlayerProfileModal, { InspectablePlayerProfile } from './PlayerProfileModal';
@@ -368,6 +381,17 @@ export default function FlappyElephantGame() {
 
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [gameMode, setGameMode] = useState<GameMode>(initialProfile.gameMode);
+  const [leveledPlayStyle, setLeveledPlayStyle] = useState<LeveledPlayStyle>(() => {
+    try {
+      const saved = localStorage.getItem(LEVELED_PLAY_STYLE_STORAGE_KEY);
+      if (saved === 'gravity_ears' || saved === 'trunk_swing' || saved === 'classic') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 'classic';
+  });
   const [difficulty, setDifficulty] = useState<Difficulty>(initialProfile.difficulty);
   const [leveledDifficulty, setLeveledDifficulty] = useState<'classic' | 'turbo'>('classic');
   const [bodyType, setBodyType] = useState<BodyType>(initialProfile.bodyType);
@@ -456,17 +480,13 @@ export default function FlappyElephantGame() {
   );
   const savedCharactersRef = useRef<SavedCharacterPreset[]>(savedCharacters);
 
-  const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const arenaWrapperRef = useRef<HTMLDivElement | null>(null);
   const [fittedStageSize, setFittedStageSize] = useState<{ width: number; height: number } | null>(
     null
   );
-  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(false);
-  const [isTheaterFullscreen, setIsTheaterFullscreen] = useState<boolean>(false);
   const [isLandscape, setIsLandscape] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
   );
-  const isFullscreen = isNativeFullscreen || isTheaterFullscreen;
   const isMobileMode = true;
 
   const [isShopOpen, setIsShopOpen] = useState<boolean>(false);
@@ -478,6 +498,7 @@ export default function FlappyElephantGame() {
   const [profileModalMode, setProfileModalMode] = useState<'self' | 'inspect' | null>(null);
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayerProfile | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isIntroOpen, setIsIntroOpen] = useState<boolean>(true);
   const [isGuestNameModalOpen, setIsGuestNameModalOpen] = useState<boolean>(false);
   const [isSavedCharsOpen, setIsSavedCharsOpen] = useState<boolean>(false);
   const [isAchievementsOpen, setIsAchievementsOpen] = useState<boolean>(false);
@@ -599,6 +620,8 @@ export default function FlappyElephantGame() {
   const [highScores, setHighScores] = useState<HighScoreMap>(() => loadHighScores());
   const [isNewRecord, setIsNewRecord] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [gameOverLockRemainingSec, setGameOverLockRemainingSec] = useState<number>(0);
+  const [celebrationQueue, setCelebrationQueue] = useState<ProgressionCelebrationItem[]>([]);
 
   // Mutable refs for 60fps loop
   const gameStateRef = useRef<GameState>('TITLE_MENU');
@@ -609,10 +632,13 @@ export default function FlappyElephantGame() {
   );
   const cameraViewRef = useRef<{ x: number; width: number }>({ x: 0, width: WORLD_WIDTH });
   const gameModeRef = useRef<GameMode>(initialProfile.gameMode);
+  const leveledPlayStyleRef = useRef<LeveledPlayStyle>(leveledPlayStyle);
   const difficultyRef = useRef<Difficulty>(initialProfile.difficulty);
   const leveledDifficultyRef = useRef<'classic' | 'turbo'>('classic');
   const activeDifficultyRef = useRef<Difficulty>(
-    initialProfile.gameMode === 'leveled' ? 'classic' : initialProfile.difficulty
+    initialProfile.gameMode === 'leveled' || initialProfile.gameMode === 'league'
+      ? 'classic'
+      : initialProfile.difficulty
   );
   const bodyTypeRef = useRef<BodyType>(initialProfile.bodyType);
   const unlockedLevelRef = useRef<number>(initialProfile.unlockedLevel);
@@ -627,7 +653,9 @@ export default function FlappyElephantGame() {
   const leveledEquippedRef = useRef<EquippedCosmetics>(initialProfile.leveledEquipped);
   const leveledNameColorRef = useRef<string>(initialProfile.leveledEquippedNameColor);
   const activeBodyTypeRef = useRef<BodyType>(
-    initialProfile.gameMode === 'leveled' ? 'normal' : initialProfile.bodyType
+    initialProfile.gameMode === 'leveled' || initialProfile.gameMode === 'league'
+      ? 'normal'
+      : initialProfile.bodyType
   );
   const activeEquippedRef = useRef<EquippedCosmetics>(
     initialProfile.gameMode === 'leveled' ? initialProfile.leveledEquipped : initialProfile.equipped
@@ -708,7 +736,16 @@ export default function FlappyElephantGame() {
   const trailTickRef = useRef<number>(0);
 
   const elephantRef = useRef<ElephantState>(createInitialElephant());
+  const isHoldingInputRef = useRef<boolean>(false);
   const pipesRef = useRef<PipePair[]>([]);
+  const thermalBarriersRef = useRef<ThermalBarrierGate[]>([]);
+  const swingRingsRef = useRef<SkyAnchorRing[]>([]);
+  const stormCloudsRef = useRef<StormCloudHazard[]>([]);
+  const countedRingIdsRef = useRef<Set<number>>(new Set());
+  const swingStateRef = useRef<{ activeRingId: number | null; surgeTimer: number }>({
+    activeRingId: null,
+    surgeTimer: 0,
+  });
   const peanutsRef = useRef<PeanutBonus[]>([]);
   const cratesRef = useRef<CosmeticCrate[]>([]);
   const finishGateRef = useRef<FinishGate | null>(null);
@@ -772,6 +809,14 @@ export default function FlappyElephantGame() {
     gameModeRef.current = gameMode;
   }, [gameMode]);
   useEffect(() => {
+    leveledPlayStyleRef.current = leveledPlayStyle;
+    try {
+      localStorage.setItem(LEVELED_PLAY_STYLE_STORAGE_KEY, leveledPlayStyle);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [leveledPlayStyle]);
+  useEffect(() => {
     difficultyRef.current = difficulty;
   }, [difficulty]);
   useEffect(() => {
@@ -783,7 +828,9 @@ export default function FlappyElephantGame() {
         ? unlockedLevel > 10 && leveledDifficulty === 'turbo'
           ? 'turbo'
           : 'classic'
-        : difficulty;
+        : gameMode === 'league'
+          ? 'classic'
+          : difficulty;
   }, [gameMode, difficulty, leveledDifficulty, unlockedLevel]);
   useEffect(() => {
     bodyTypeRef.current = bodyType;
@@ -822,7 +869,8 @@ export default function FlappyElephantGame() {
     leveledNameColorRef.current = leveledNameColor;
   }, [leveledNameColor]);
   useEffect(() => {
-    activeBodyTypeRef.current = gameMode === 'leveled' ? 'normal' : bodyType;
+    activeBodyTypeRef.current =
+      gameMode === 'leveled' || gameMode === 'league' ? 'normal' : bodyType;
     activeEquippedRef.current = gameMode === 'leveled' ? leveledEquipped : equipped;
     activeNameColorRef.current = gameMode === 'leveled' ? leveledNameColor : equippedNameColor;
   }, [gameMode, bodyType, equipped, leveledEquipped, equippedNameColor, leveledNameColor]);
@@ -913,6 +961,35 @@ export default function FlappyElephantGame() {
   useEffect(() => {
     speedMultiplierRef.current = speedMultiplier;
   }, [speedMultiplier]);
+
+  useEffect(() => {
+    if (gameState !== 'GAME_OVER') {
+      setGameOverLockRemainingSec(0);
+      return;
+    }
+    const tickGuard = () => {
+      const elapsed = performance.now() - gameOverTimestampRef.current;
+      const remMs = Math.max(0, 2000 - elapsed);
+      const sec = remMs <= 0 ? 0 : Math.ceil(remMs / 1000);
+      setGameOverLockRemainingSec(sec);
+      return remMs <= 0;
+    };
+    if (tickGuard()) return;
+    const id = window.setInterval(() => {
+      if (tickGuard()) {
+        window.clearInterval(id);
+      }
+    }, 120);
+    return () => window.clearInterval(id);
+  }, [gameState]);
+
+  useEffect(() => {
+    if (gameState !== 'PLAYING' || celebrationQueue.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setCelebrationQueue((prev) => prev.slice(1));
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [gameState, celebrationQueue]);
   useEffect(() => {
     customDisplayNameRef.current = customDisplayName;
   }, [customDisplayName]);
@@ -1849,6 +1926,11 @@ export default function FlappyElephantGame() {
           : 'classic';
       activeEquippedRef.current = leveledEquippedRef.current;
       activeNameColorRef.current = leveledNameColorRef.current;
+    } else if (nextMode === 'league') {
+      activeBodyTypeRef.current = 'normal';
+      activeDifficultyRef.current = 'classic';
+      activeEquippedRef.current = equippedRef.current;
+      activeNameColorRef.current = equippedNameColorRef.current;
     } else {
       activeBodyTypeRef.current = bodyTypeRef.current;
       activeDifficultyRef.current = difficultyRef.current;
@@ -1862,6 +1944,10 @@ export default function FlappyElephantGame() {
     if (gameModeRef.current === 'leveled') {
       leveledBodyTypeRef.current = 'normal';
       setLeveledBodyType('normal');
+      activeBodyTypeRef.current = 'normal';
+      return;
+    }
+    if (gameModeRef.current === 'league') {
       activeBodyTypeRef.current = 'normal';
       return;
     }
@@ -1903,7 +1989,7 @@ export default function FlappyElephantGame() {
   }, []);
 
   const grantCreatorEverything = useCallback(() => {
-    const allIds = COSMETIC_CATALOG.filter((c) => !c.leagueOnly).map((c) => c.id);
+    const allIds = COSMETIC_CATALOG.filter((c) => !c.leagueOnly && !c.creatorOnly).map((c) => c.id);
     const allNameColorIds = NAME_COLOR_CATALOG.filter((n) => !n.leagueOnly).map((n) => n.id);
     const allProfileItemIds = PROFILE_ITEMS.filter(
       (p) => p.unlockSource !== 'league'
@@ -2044,6 +2130,18 @@ export default function FlappyElephantGame() {
     soundEngine.playCrateUnlock();
   }, [setActiveEquipped]);
 
+  const grantCreatorTonySuit = useCallback(() => {
+    if (!isUserCreator(userRef.current)) return;
+    const next = unlockedIdsRef.current.includes('suit_tony_montana')
+      ? unlockedIdsRef.current
+      : [...unlockedIdsRef.current, 'suit_tony_montana'];
+    unlockedIdsRef.current = next;
+    setUnlockedIds(next);
+    setActiveEquipped((prev) => ({ ...prev, suit: 'suit_tony_montana' }));
+    profileUpdatedAtMsRef.current = Date.now();
+    soundEngine.playCrateUnlock();
+  }, [setActiveEquipped]);
+
   const grantSpecialCollection = useCallback(() => {
     const specialItems = COSMETIC_CATALOG.filter(
       (c) => c.isSpecial && !c.leagueOnly && !c.trophyRoadOnly && !c.redCrateOnly
@@ -2082,7 +2180,7 @@ export default function FlappyElephantGame() {
 
   const grantAllSuits = useCallback(() => {
     const suitIds = COSMETIC_CATALOG.filter(
-      (c) => c.category === 'suit' && !c.leveledOnly && !c.leagueOnly
+      (c) => c.category === 'suit' && !c.leveledOnly && !c.leagueOnly && !c.creatorOnly
     ).map((c) => c.id);
     const next = Array.from(new Set([...unlockedIdsRef.current, ...suitIds]));
     unlockedIdsRef.current = next;
@@ -3283,6 +3381,14 @@ export default function FlappyElephantGame() {
     [spawnEntryEffect, spawnScoreEffect, spawnWinEffect]
   );
 
+  const pushCelebration = useCallback((item: ProgressionCelebrationItem) => {
+    setCelebrationQueue((prev) => [...prev, item].slice(-6));
+  }, []);
+
+  const dismissCurrentCelebration = useCallback(() => {
+    setCelebrationQueue((prev) => prev.slice(1));
+  }, []);
+
   const grantPlayerXp = useCallback(
     (amount: number) => {
       const cleanAmt = Math.max(0, Math.floor(amount));
@@ -3294,10 +3400,25 @@ export default function FlappyElephantGame() {
       const nextLevel = getPlayerLevelProgress(nextXp).level;
       if (nextLevel > prevLevel) {
         soundEngine.playAchievementUnlock();
-        showBanner(`Seviye Atladın! Oyuncu Sv.${nextLevel}`, 3000);
+        const milestone = PLAYER_LEVEL_MILESTONE_REWARDS.filter(
+          (m) => m.level > prevLevel && m.level <= nextLevel
+        ).pop();
+        pushCelebration({
+          id: `lvl_${nextLevel}_${Date.now()}`,
+          kind: 'player_level_up',
+          title: 'Seviye Atladın!',
+          subtitle: 'Oyuncu Seviyesi',
+          fromLabel: `Sv.${prevLevel}`,
+          toLabel: `Sv.${nextLevel}`,
+          accentColor: '#38BDF8',
+          rewardText: milestone ? milestone.label : null,
+          detailText: milestone
+            ? 'Ödülünü Profil > Seviye Ödülleri bölümünden alabilirsin!'
+            : 'Oynadıkça yeni çerçeveler, unvanlar ve fıstıklar açılır!',
+        });
       }
     },
-    [showBanner]
+    [pushCelebration]
   );
 
   const grantBattlePassXp = useCallback(
@@ -4356,6 +4477,7 @@ export default function FlappyElephantGame() {
           !item.secretQuestOnly &&
           !item.leagueOnly &&
           !item.trophyRoadOnly &&
+          !item.creatorOnly &&
           !(item.cost === 0 && !item.dropOnly && !item.redCrateOnly)
       );
 
@@ -4580,22 +4702,34 @@ export default function FlappyElephantGame() {
       const hitTuxedo = Boolean(
         tuxedoItem && !unlockedSet.has(tuxedoItem.id) && Math.random() < 1 / 100000
       );
-      const lockedNormalItems = COSMETIC_CATALOG.filter(
+      // In-flight wooden crates grant only occasional common/rare/epic shop drops (35% roll) so rare/mythic items remain special
+      const eligibleWorldItems = COSMETIC_CATALOG.filter(
         (item) =>
           !item.dropOnly &&
           !item.secretQuestOnly &&
           !item.leveledOnly &&
+          !item.redCrateOnly &&
+          !item.leagueOnly &&
+          !item.trophyRoadOnly &&
+          !item.creatorOnly &&
           item.category !== 'suit' &&
+          item.cost > 0 &&
+          (item.rarity === 'common' || item.rarity === 'rare' || item.rarity === 'epic') &&
           !unlockedSet.has(item.id)
       );
 
       spawnCrateParticles(cx, cy);
 
-      const dropped = hitTuxedo
-        ? tuxedoItem
-        : lockedNormalItems.length > 0
-          ? lockedNormalItems[Math.floor(Math.random() * lockedNormalItems.length)]
-          : null;
+      let pickedWorldItem: CosmeticItem | null = null;
+      if (!hitTuxedo && eligibleWorldItems.length > 0 && Math.random() < 0.35) {
+        const roll = Math.random();
+        const wantRarity = roll < 0.65 ? 'common' : roll < 0.93 ? 'rare' : 'epic';
+        const bucket = eligibleWorldItems.filter((i) => i.rarity === wantRarity);
+        const pool = bucket.length > 0 ? bucket : eligibleWorldItems;
+        pickedWorldItem = pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      const dropped = hitTuxedo ? tuxedoItem : pickedWorldItem;
 
       const crateScoreBonus = activeDifficultyRef.current === 'turbo' ? 8 : 5;
       if (dropped) {
@@ -4639,14 +4773,14 @@ export default function FlappyElephantGame() {
       } else {
         scoreRef.current += crateScoreBonus;
         setScore(scoreRef.current);
-        setPeanutBank((prev) => prev + 5);
-        setPeanutsCollected((prev) => prev + 5);
-        showBanner(`Tüm kozmetikler açık · +5 Fıstık & +${crateScoreBonus} Skor!`);
+        setPeanutBank((prev) => prev + 8);
+        setPeanutsCollected((prev) => prev + 8);
+        showBanner(`Sandıktan +8 Fıstık & +${crateScoreBonus} Skor!`);
 
         floatingTextsRef.current.push({
           x: cx,
           y: cy - 16,
-          text: '+5 Fıstık!',
+          text: '+8 Fıstık!',
           color: '#FDE047',
           life: 0.9,
           maxLife: 0.9,
@@ -4658,7 +4792,13 @@ export default function FlappyElephantGame() {
 
   const resetWorld = useCallback(() => {
     elephantRef.current = createInitialElephant();
+    isHoldingInputRef.current = false;
     pipesRef.current = [];
+    thermalBarriersRef.current = [];
+    swingRingsRef.current = [];
+    stormCloudsRef.current = [];
+    countedRingIdsRef.current.clear();
+    swingStateRef.current = { activeRingId: null, surgeTimer: 0 };
     peanutsRef.current = [];
     cratesRef.current = [];
     finishGateRef.current = null;
@@ -4713,10 +4853,48 @@ export default function FlappyElephantGame() {
     const cfg = DIFFICULTY_CONFIGS[activeDifficultyRef.current];
     const bodyCfg = BODY_TYPE_CONFIGS[activeBodyTypeRef.current];
     const el = elephantRef.current;
-    el.vy = cfg.flapVelocity * bodyCfg.flapMult;
-    el.earFlapTimer = 0.28;
-    spawnTrailParticles(el.x, el.y, 6, true);
-    soundEngine.playFlap();
+    const activeStyle: LeveledPlayStyle =
+      gameModeRef.current === 'leveled' && dailyArenaModeRef.current === 'none'
+        ? leveledPlayStyleRef.current
+        : 'classic';
+
+    if (activeStyle === 'gravity_ears') {
+      // Paraşüt & Gülle: holding opens parachute ears; initial tap gives gentle air-catch
+      el.vy = Math.min(el.vy, -225);
+      el.earFlapTimer = 0.34;
+      spawnTrailParticles(el.x, el.y, 4, true);
+      soundEngine.playFlap();
+    } else if (activeStyle === 'trunk_swing') {
+      // Hortum Sarkaçı: latch onto closest ahead/nearby SkyAnchorRing immediately if in reach
+      if (swingStateRef.current.activeRingId === null) {
+        let bestRing: SkyAnchorRing | null = null;
+        let bestDist = 345;
+        for (const ring of swingRingsRef.current) {
+          if (ring.x < el.x - 45 || ring.x > el.x + 315) continue;
+          const ry = ring.y + Math.sin(timeRef.current * 2.8 + ring.bobPhase) * 6;
+          const dist = Math.hypot(ring.x - el.x, ry - el.y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestRing = ring;
+          }
+        }
+        if (bestRing) {
+          swingStateRef.current.activeRingId = bestRing.id;
+          bestRing.swung = true;
+          soundEngine.playFlap();
+        } else if (el.vy > 35) {
+          el.vy = -215;
+          el.earFlapTimer = 0.24;
+          spawnTrailParticles(el.x, el.y, 4, true);
+          soundEngine.playFlap();
+        }
+      }
+    } else {
+      el.vy = cfg.flapVelocity * bodyCfg.flapMult;
+      el.earFlapTimer = 0.28;
+      spawnTrailParticles(el.x, el.y, 6, true);
+      soundEngine.playFlap();
+    }
 
     // Shoot a golden peanut bolt when battling a Boss or Mini-Boss!
     const activeBoss = bossRef.current;
@@ -4757,11 +4935,45 @@ export default function FlappyElephantGame() {
       setIsCraftGiftOpen(false);
       setProfileModalMode(null);
       resetWorld();
+      const activeStyle: LeveledPlayStyle =
+        gameModeRef.current === 'leveled' ? leveledPlayStyleRef.current : 'classic';
+      const steadyWeather: DynamicWeatherType =
+        activeStyle === 'gravity_ears'
+          ? 'gale_thermals'
+          : activeStyle === 'trunk_swing'
+            ? 'sky_lanterns'
+            : pickSteadyWeatherForRun(dynamicWeatherEnabledRef.current, totalGamesPlayedRef.current);
+      activeWeatherRef.current = steadyWeather;
+      setActiveWeather(steadyWeather);
+
+      if (activeStyle === 'trunk_swing') {
+        const levelCfg = getLevelConfig(selectedLevelRef.current);
+        if (!levelCfg.isBoss && levelCfg.targetPipes > 0) {
+          swingRingsRef.current.push({
+            id: nextEntityIdRef.current++,
+            x: 350,
+            y: 122,
+            radius: 22,
+            bobPhase: 0,
+            swung: false,
+          });
+          pipeSpawnCountRef.current = 1;
+        }
+      }
+
       spawnEntryEffect(elephantRef.current.x, elephantRef.current.y);
       runStartMsRef.current = performance.now();
       gameStateRef.current = 'PLAYING';
       setGameState('PLAYING');
-      flap();
+      if (activeStyle === 'trunk_swing') {
+        elephantRef.current.vy = -195;
+        soundEngine.playFlap();
+      } else if (activeStyle === 'gravity_ears') {
+        elephantRef.current.vy = -165;
+        soundEngine.playFlap();
+      } else {
+        flap();
+      }
     },
     [flap, resetWorld, spawnEntryEffect]
   );
@@ -4786,6 +4998,7 @@ export default function FlappyElephantGame() {
         serverSeasonRef.current.seasonNumber,
         nowMs
       );
+      const prevDivLabel = getLeagueDivisionLabel(baseLeague.leaguePoints);
       const lpRes = calculateRunLeaguePointsDelta({
         currentPoints: baseLeague.leaguePoints,
         score: safeScore,
@@ -4796,6 +5009,7 @@ export default function FlappyElephantGame() {
         leveledLevel: leveledLvl,
       });
       const nextTier = getLeagueTierForPoints(lpRes.nextPoints);
+      const nextDivLabel = getLeagueDivisionLabel(lpRes.nextPoints);
       const nextLeagueState: SeasonLeagueState = {
         ...baseLeague,
         leaguePoints: lpRes.nextPoints,
@@ -4807,7 +5021,8 @@ export default function FlappyElephantGame() {
       setSeasonLeague(nextLeagueState);
 
       const trophiesEarned = calculateTrophiesFromRunScore(safeScore);
-      const nextTrophies = Math.min(99999999, trophyRoadRef.current.trophies + trophiesEarned);
+      const prevTrophies = trophyRoadRef.current.trophies;
+      const nextTrophies = Math.min(99999999, prevTrophies + trophiesEarned);
       const nextTrophyState: TrophyRoadState = {
         ...trophyRoadRef.current,
         trophies: nextTrophies,
@@ -4832,10 +5047,63 @@ export default function FlappyElephantGame() {
       });
 
       if (lpRes.promotedTo) {
-        showBanner(`LİG YÜKSELDİN: ${lpRes.promotedTo.name}! Ödüllerini Sezon Ligi'nden al!`, 3800);
+        soundEngine.playLevelComplete(true);
+        pushCelebration({
+          id: `league_${lpRes.promotedTo.id}_${Date.now()}`,
+          kind: 'league_up',
+          title: `${lpRes.promotedTo.name} Açıldı!`,
+          subtitle: 'Lig Yükseldin',
+          fromLabel: prevDivLabel,
+          toLabel: nextDivLabel,
+          accentColor: lpRes.promotedTo.color,
+          rewardText: `${lpRes.promotedTo.rewards.length} Yeni Lig Ödülü Hazır!`,
+          detailText: lpRes.promotedTo.description,
+          isMajorTier: true,
+        });
+      } else if (lpRes.delta > 0 && nextDivLabel !== prevDivLabel) {
+        soundEngine.playAchievementUnlock();
+        pushCelebration({
+          id: `div_${nextDivLabel}_${Date.now()}`,
+          kind: 'league_up',
+          title: 'Küme Yükseldin!',
+          subtitle: nextTier.name,
+          fromLabel: prevDivLabel,
+          toLabel: nextDivLabel,
+          accentColor: nextTier.color,
+          rewardText: `+${lpRes.delta} LP Kazanıldı`,
+          detailText: 'Bir sonraki büyük lige adım adım yaklaşıyorsun!',
+          isMajorTier: false,
+        });
+      }
+
+      const crossedTrophyNodes = TROPHY_ROAD_NODES.filter(
+        (n) => n.requiredTrophies > prevTrophies && n.requiredTrophies <= nextTrophies
+      );
+      if (crossedTrophyNodes.length > 0) {
+        const firstNode = crossedTrophyNodes[0];
+        const topNode = crossedTrophyNodes[crossedTrophyNodes.length - 1];
+        const prevNodeNum = Math.max(0, firstNode.node - 1);
+        soundEngine.playAchievementUnlock();
+        pushCelebration({
+          id: `trophy_${topNode.node}_${Date.now()}`,
+          kind: 'trophy_road_up',
+          title:
+            crossedTrophyNodes.length > 1
+              ? `Kupa Yolunda +${crossedTrophyNodes.length} Kademe!`
+              : 'Kupa Yolu Seviye Atladın!',
+          subtitle: 'Kupa Yolu İlerlemesi',
+          fromLabel: `Kademe ${prevNodeNum}`,
+          toLabel: `Kademe ${topNode.node}`,
+          accentColor: '#FACC15',
+          rewardText: topNode.label,
+          detailText:
+            crossedTrophyNodes.length > 1
+              ? `${topNode.requiredTrophies.toLocaleString('tr-TR')} Kupa aşıldı · ${crossedTrophyNodes.length} yeni ödül açıldı!`
+              : `${topNode.requiredTrophies.toLocaleString('tr-TR')} Kupa barajını geçtin! Ödülünü Kupa Yolu'ndan al.`,
+        });
       }
     },
-    [showBanner]
+    [pushCelebration]
   );
 
   const triggerLevelComplete = useCallback((soundAlreadyPlayed = false) => {
@@ -5103,6 +5371,12 @@ export default function FlappyElephantGame() {
       setProfileModalMode(null);
 
       resetWorld();
+      const steadyArenaWeather = pickSteadyWeatherForRun(
+        dynamicWeatherEnabledRef.current,
+        totalGamesPlayedRef.current
+      );
+      activeWeatherRef.current = steadyArenaWeather;
+      setActiveWeather(steadyArenaWeather);
       spawnEntryEffect(elephantRef.current.x, elephantRef.current.y);
       runStartMsRef.current = performance.now();
 
@@ -5217,6 +5491,8 @@ export default function FlappyElephantGame() {
           playerXp: playerXpRef.current,
         }).catch(() => {});
       }
+    } else if (gameModeRef.current === 'league') {
+      // Ranked League match keeps Classic leaderboard isolated; tracks score via League LP & Trophy Road
     } else {
       const prevBest = highScoresRef.current[diff];
       if (isPlausible && currentScore > prevBest) {
@@ -5280,10 +5556,21 @@ export default function FlappyElephantGame() {
     }
     advanceBattlePassQuests('run_end');
     if (isPlausible) {
+      const leagueRules = getLeagueArenaRules(seasonLeagueRef.current.leaguePoints);
       const didWin =
         activeArenaMode === 'none' &&
-        gameModeRef.current === 'classic' &&
-        currentScore >= STREAK_CLASSIC_MIN_SCORE;
+        (gameModeRef.current === 'league'
+          ? currentScore >= leagueRules.winTargetScore
+          : gameModeRef.current === 'classic' && currentScore >= STREAK_CLASSIC_MIN_SCORE);
+      if (activeArenaMode === 'none' && gameModeRef.current === 'league' && didWin) {
+        setPeanutBank((prev) => {
+          const next = prev + leagueRules.peanutWinBonus;
+          peanutBankRef.current = next;
+          return next;
+        });
+        setPeanutsCollected((prev) => prev + leagueRules.peanutWinBonus);
+        showBanner(`LİG MAÇI ZAFERİ! +${leagueRules.peanutWinBonus} Fıstık & 1.6x LP!`, 3200);
+      }
       recordCompetitiveRunResult(
         currentScore,
         didWin,
@@ -5294,6 +5581,7 @@ export default function FlappyElephantGame() {
     }
 
     gameOverTimestampRef.current = performance.now();
+    setGameOverLockRemainingSec(2);
     gameStateRef.current = 'GAME_OVER';
     setGameState('GAME_OVER');
   }, [
@@ -5409,6 +5697,9 @@ export default function FlappyElephantGame() {
 
   // Shop Handlers
   const handleSelectOrBuyCosmetic = (item: CosmeticItem) => {
+    if (item.creatorOnly && !isUserCreator(userRef.current)) {
+      return;
+    }
     if (item.leveledOnly && gameModeRef.current !== 'leveled') {
       showBanner('Bu kostüm sadece Seviyeli modda kuşanılabilir!', 2400);
       return;
@@ -5445,6 +5736,9 @@ export default function FlappyElephantGame() {
   };
 
   const handleEquipCosmetic = (item: CosmeticItem) => {
+    if (item.creatorOnly && !isUserCreator(userRef.current)) {
+      return;
+    }
     if (item.leveledOnly && gameModeRef.current !== 'leveled') {
       showBanner('Bu kostüm sadece Seviyeli modda kuşanılabilir!', 2400);
       return;
@@ -5484,8 +5778,10 @@ export default function FlappyElephantGame() {
     const totalSlots = crateCount * cfg.dropsPerOpen;
     const unlockedSet = new Set(unlockedIdsRef.current);
     const tuxedoItem = COSMETIC_BY_ID['suit_tuxedo'];
-    // Strictly isolate redCrateOnly, leagueOnly, trophyRoadOnly, and secretQuestOnly items into their designated sources
-    const redCratePool = COSMETIC_CATALOG.filter((c) => c.redCrateOnly && !c.secretQuestOnly);
+    // Strictly isolate redCrateOnly, leagueOnly, trophyRoadOnly, creatorOnly, and secretQuestOnly items into their designated sources
+    const redCratePool = COSMETIC_CATALOG.filter(
+      (c) => c.redCrateOnly && !c.secretQuestOnly && !c.creatorOnly
+    );
     const normalSecretSuits = COSMETIC_CATALOG.filter(
       (c) =>
         c.category === 'suit' &&
@@ -5493,13 +5789,27 @@ export default function FlappyElephantGame() {
         !c.secretQuestOnly &&
         !c.redCrateOnly &&
         !c.leagueOnly &&
-        !c.trophyRoadOnly
+        !c.trophyRoadOnly &&
+        !c.creatorOnly &&
+        (c.dropRateChance ?? 0) > 0
     );
     const leveledOnlySuits = COSMETIC_CATALOG.filter(
-      (c) => c.leveledOnly && !c.secretQuestOnly && !c.redCrateOnly && !c.leagueOnly && !c.trophyRoadOnly
+      (c) =>
+        c.leveledOnly &&
+        !c.secretQuestOnly &&
+        !c.redCrateOnly &&
+        !c.leagueOnly &&
+        !c.trophyRoadOnly &&
+        !c.creatorOnly
     );
     const specialCollection = COSMETIC_CATALOG.filter(
-      (c) => c.isSpecial && !c.secretQuestOnly && !c.redCrateOnly && !c.leagueOnly && !c.trophyRoadOnly
+      (c) =>
+        c.isSpecial &&
+        !c.secretQuestOnly &&
+        !c.redCrateOnly &&
+        !c.leagueOnly &&
+        !c.trophyRoadOnly &&
+        !c.creatorOnly
     );
     const petsPool = COSMETIC_CATALOG.filter(
       (c) =>
@@ -5509,7 +5819,8 @@ export default function FlappyElephantGame() {
         !c.secretQuestOnly &&
         !c.redCrateOnly &&
         !c.leagueOnly &&
-        !c.trophyRoadOnly
+        !c.trophyRoadOnly &&
+        !c.creatorOnly
     );
     const shopSuitsPool = COSMETIC_CATALOG.filter(
       (c) =>
@@ -5520,7 +5831,8 @@ export default function FlappyElephantGame() {
         !c.secretQuestOnly &&
         !c.redCrateOnly &&
         !c.leagueOnly &&
-        !c.trophyRoadOnly
+        !c.trophyRoadOnly &&
+        !c.creatorOnly
     );
     const cartoonCatalogPool = COSMETIC_CATALOG.filter(
       (c) =>
@@ -5530,10 +5842,59 @@ export default function FlappyElephantGame() {
         !c.redCrateOnly &&
         !c.leagueOnly &&
         !c.trophyRoadOnly &&
+        !c.creatorOnly &&
         c.category !== 'suit' &&
         c.cost > 0 &&
         (c.isNew || c.rarity === 'epic' || c.rarity === 'legendary' || c.rarity === 'mythic')
     );
+    const fullNormalPool = COSMETIC_CATALOG.filter(
+      (c) =>
+        c.cost > 0 &&
+        !c.dropOnly &&
+        !c.secretQuestOnly &&
+        !c.leveledOnly &&
+        !c.redCrateOnly &&
+        !c.leagueOnly &&
+        !c.trophyRoadOnly &&
+        !c.creatorOnly &&
+        c.category !== 'suit'
+    );
+
+    const pickByWeightedRarity = (
+      pool: CosmeticItem[],
+      weights: Record<'common' | 'rare' | 'epic' | 'legendary' | 'mythic', number>
+    ): CosmeticItem => {
+      const validBuckets = (['common', 'rare', 'epic', 'legendary', 'mythic'] as const)
+        .map((r) => ({ rarity: r, weight: weights[r], items: pool.filter((i) => i.rarity === r) }))
+        .filter((b) => b.weight > 0 && b.items.length > 0);
+      if (validBuckets.length === 0) {
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+      const totalW = validBuckets.reduce((s, b) => s + b.weight, 0);
+      let cursor = Math.random() * totalW;
+      for (const b of validBuckets) {
+        cursor -= b.weight;
+        if (cursor <= 0) {
+          return b.items[Math.floor(Math.random() * b.items.length)];
+        }
+      }
+      const last = validBuckets[validBuckets.length - 1];
+      return last.items[Math.floor(Math.random() * last.items.length)];
+    };
+
+    const pickWeightedByFn = (
+      items: CosmeticItem[],
+      weightFn: (item: CosmeticItem) => number
+    ): CosmeticItem => {
+      const total = items.reduce((s, i) => s + Math.max(0.01, weightFn(i)), 0);
+      let cursor = Math.random() * total;
+      for (const it of items) {
+        cursor -= Math.max(0.01, weightFn(it));
+        if (cursor <= 0) return it;
+      }
+      return items[items.length - 1];
+    };
+
     const pickedItems: CosmeticItem[] = [];
     const newlyUnlockedIds: string[] = [];
     let duplicateCount = 0;
@@ -5544,261 +5905,125 @@ export default function FlappyElephantGame() {
     let hitToonSuitCount = 0;
     let hitRedExclusiveCount = 0;
 
+    const awardCandidate = (item: CosmeticItem) => {
+      pickedItems.push(item);
+      if (unlockedSet.has(item.id)) {
+        duplicateCount++;
+      } else {
+        unlockedSet.add(item.id);
+        newlyUnlockedIds.push(item.id);
+      }
+    };
+
     for (let slot = 0; slot < totalSlots; slot++) {
       if (tier === 'mythic') {
-        const lockedRed = redCratePool.filter((r) => !unlockedSet.has(r.id));
         const isFirstSlotInCrate = slot % cfg.dropsPerOpen === 0;
-        if (lockedRed.length > 0 && (isFirstSlotInCrate || Math.random() < 0.7)) {
-          const wonRed = lockedRed[Math.floor(Math.random() * lockedRed.length)];
-          unlockedSet.add(wonRed.id);
-          newlyUnlockedIds.push(wonRed.id);
-          pickedItems.push(wonRed);
-          hitRedExclusiveCount++;
-          continue;
-        }
-        // If all 15 red-crate exclusives are unlocked or bonus slot missed, allow either a red duplicate showcase or mythic/legendary drop below
-        if (lockedRed.length === 0 && isFirstSlotInCrate && redCratePool.length > 0) {
-          const redDup = redCratePool[Math.floor(Math.random() * redCratePool.length)];
-          pickedItems.push(redDup);
-          duplicateCount++;
+        const redChance = isFirstSlotInCrate ? 0.22 : 0.12;
+        if (redCratePool.length > 0 && Math.random() < redChance) {
+          const wonRed = pickWeightedByFn(redCratePool, (r) =>
+            r.rarity === 'mythic' ? 0.38 : r.rarity === 'legendary' ? 0.72 : 1.25
+          );
+          if (!unlockedSet.has(wonRed.id)) hitRedExclusiveCount++;
+          awardCandidate(wonRed);
           continue;
         }
       }
 
       if (tier === 'special') {
-        const lockedSpecial = specialCollection.filter((s) => !unlockedSet.has(s.id));
-        if (lockedSpecial.length > 0 && Math.random() < 0.35) {
-          const wonSpecial = lockedSpecial[Math.floor(Math.random() * lockedSpecial.length)];
-          unlockedSet.add(wonSpecial.id);
-          newlyUnlockedIds.push(wonSpecial.id);
-          pickedItems.push(wonSpecial);
-          hitSpecialCount++;
+        if (specialCollection.length > 0 && Math.random() < 0.12) {
+          const wonSpecial = pickWeightedByFn(specialCollection, (s) =>
+            s.category === 'suit' ? 0.25 : s.rarity === 'mythic' ? 0.45 : 1.0
+          );
+          if (!unlockedSet.has(wonSpecial.id)) hitSpecialCount++;
+          awardCandidate(wonSpecial);
           continue;
         }
       } else if (tier === 'toon_pet') {
-        const lockedPets = petsPool.filter((p) => !unlockedSet.has(p.id));
-        if (lockedPets.length > 0 && Math.random() < 0.85) {
-          const highPets = lockedPets.filter((p) => p.rarity === 'mythic' || p.rarity === 'legendary');
-          const pickFrom = highPets.length > 0 && Math.random() < 0.42 ? highPets : lockedPets;
-          const wonPet = pickFrom[Math.floor(Math.random() * pickFrom.length)];
-          unlockedSet.add(wonPet.id);
-          newlyUnlockedIds.push(wonPet.id);
-          pickedItems.push(wonPet);
-          hitToonPetCount++;
+        if (petsPool.length > 0 && Math.random() < 0.3) {
+          const wonPet = pickWeightedByFn(petsPool, (p) =>
+            p.rarity === 'mythic' ? 0.28 : p.rarity === 'legendary' ? 0.48 : p.rarity === 'epic' ? 0.95 : 1.35
+          );
+          if (!unlockedSet.has(wonPet.id)) hitToonPetCount++;
+          awardCandidate(wonPet);
           continue;
         }
       } else if (tier === 'toon_costume') {
-        const lockedSuits = shopSuitsPool.filter((s) => !unlockedSet.has(s.id));
-        if (lockedSuits.length > 0 && Math.random() < 0.22) {
-          const mythSuits = lockedSuits.filter((s) => s.rarity === 'mythic' || s.rarity === 'legendary');
-          const pickFrom = mythSuits.length > 0 && Math.random() < 0.35 ? mythSuits : lockedSuits;
-          const wonSuit = pickFrom[Math.floor(Math.random() * pickFrom.length)];
-          unlockedSet.add(wonSuit.id);
-          newlyUnlockedIds.push(wonSuit.id);
-          pickedItems.push(wonSuit);
-          hitToonSuitCount++;
+        if (shopSuitsPool.length > 0 && Math.random() < 0.06) {
+          const wonSuit = pickWeightedByFn(shopSuitsPool, (s) =>
+            s.rarity === 'mythic' ? 0.28 : s.rarity === 'legendary' ? 0.65 : 1.3
+          );
+          if (!unlockedSet.has(wonSuit.id)) hitToonSuitCount++;
+          awardCandidate(wonSuit);
           continue;
         }
-        // Rare bonus chance at a secret crate outfit
-        const lockedSecrets = normalSecretSuits.filter(
-          (s) => !unlockedSet.has(s.id) && (s.dropRateChance ?? 0) > 0
-        );
-        if (lockedSecrets.length > 0 && Math.random() < 0.02) {
-          const wonSecret = lockedSecrets[Math.floor(Math.random() * lockedSecrets.length)];
-          unlockedSet.add(wonSecret.id);
-          newlyUnlockedIds.push(wonSecret.id);
-          pickedItems.push(wonSecret);
-          hitToonSuitCount++;
+        if (normalSecretSuits.length > 0 && Math.random() < 0.0025) {
+          const wonSecret = normalSecretSuits[Math.floor(Math.random() * normalSecretSuits.length)];
+          if (!unlockedSet.has(wonSecret.id)) hitToonSuitCount++;
+          awardCandidate(wonSecret);
           continue;
         }
       } else if (tier === 'toon_chaos') {
-        const lockedToon = cartoonCatalogPool.filter((c) => !unlockedSet.has(c.id));
-        if (lockedToon.length > 0 && Math.random() < 0.88) {
-          const newToon = lockedToon.filter((c) => c.isNew);
-          const mythicToon = lockedToon.filter((c) => c.rarity === 'mythic');
-          const pickPool =
-            mythicToon.length > 0 && Math.random() < 0.28
-              ? mythicToon
-              : newToon.length > 0 && Math.random() < 0.72
-                ? newToon
-                : lockedToon;
-          const wonItem = pickPool[Math.floor(Math.random() * pickPool.length)];
-          unlockedSet.add(wonItem.id);
-          newlyUnlockedIds.push(wonItem.id);
-          pickedItems.push(wonItem);
+        if (cartoonCatalogPool.length > 0 && Math.random() < 0.42) {
+          const wonToon = pickWeightedByFn(cartoonCatalogPool, (c) =>
+            c.rarity === 'mythic' ? 0.3 : c.rarity === 'legendary' ? 0.6 : c.isNew ? 1.25 : 0.9
+          );
+          awardCandidate(wonToon);
           continue;
         }
       } else if (tier === 'leveled_outfit') {
-        const lockedLeveled = leveledOnlySuits.filter((s) => !unlockedSet.has(s.id));
-        if (lockedLeveled.length > 0 && Math.random() < 0.22) {
-          const totalWeight = lockedLeveled.reduce((sum, s) => sum + (s.dropRateChance ?? 0.2), 0);
-          let cursor = Math.random() * totalWeight;
-          let wonLeveled = lockedLeveled[0];
-          for (const s of lockedLeveled) {
-            cursor -= s.dropRateChance ?? 0.2;
-            if (cursor <= 0) {
-              wonLeveled = s;
-              break;
-            }
-          }
-          unlockedSet.add(wonLeveled.id);
-          newlyUnlockedIds.push(wonLeveled.id);
-          pickedItems.push(wonLeveled);
-          hitLeveledCount++;
+        if (leveledOnlySuits.length > 0 && Math.random() < 0.07) {
+          const wonLeveled = pickWeightedByFn(leveledOnlySuits, (s) => s.dropRateChance ?? 0.2);
+          if (!unlockedSet.has(wonLeveled.id)) hitLeveledCount++;
+          awardCandidate(wonLeveled);
           continue;
         }
       } else if (tier === 'outfit') {
-        // Check rarest-to-easiest or cumulative drop rates for non-leveled secret suits
-        const lockedSuits = normalSecretSuits
-          .filter((s) => !unlockedSet.has(s.id) && (s.dropRateChance ?? 0) > 0)
-          .sort((a, b) => (a.dropRateChance ?? 0) - (b.dropRateChance ?? 0));
-
+        const sortedSecret = [...normalSecretSuits].sort(
+          (a, b) => (a.dropRateChance ?? 0) - (b.dropRateChance ?? 0)
+        );
         const roll = Math.random();
         let cursor = 0;
         let wonSuit: CosmeticItem | null = null;
-        for (const s of lockedSuits) {
+        for (const s of sortedSecret) {
           cursor += s.dropRateChance ?? 0;
           if (roll < cursor) {
             wonSuit = s;
             break;
           }
         }
-
         if (wonSuit) {
-          unlockedSet.add(wonSuit.id);
-          newlyUnlockedIds.push(wonSuit.id);
-          pickedItems.push(wonSuit);
-          hitOutfitCount++;
+          if (!unlockedSet.has(wonSuit.id)) hitOutfitCount++;
+          awardCandidate(wonSuit);
           continue;
         }
       } else if (tier !== 'mythic') {
-        const hitTuxedo = Boolean(
-          tuxedoItem && !unlockedSet.has(tuxedoItem.id) && Math.random() < 1 / 100000
-        );
-
-        if (hitTuxedo && tuxedoItem) {
-          unlockedSet.add(tuxedoItem.id);
-          newlyUnlockedIds.push(tuxedoItem.id);
-          pickedItems.push(tuxedoItem);
+        if (tuxedoItem && Math.random() < 1 / 100000) {
+          awardCandidate(tuxedoItem);
           continue;
         }
       }
 
-      const availableNormal = COSMETIC_CATALOG.filter(
-        (c) =>
-          !c.dropOnly &&
-          !c.secretQuestOnly &&
-          !c.leveledOnly &&
-          !c.redCrateOnly &&
-          !c.leagueOnly &&
-          !c.trophyRoadOnly &&
-          c.category !== 'suit' &&
-          !unlockedSet.has(c.id)
-      );
+      const fallbackWeights: Record<'common' | 'rare' | 'epic' | 'legendary' | 'mythic', number> =
+        tier === 'mythic'
+          ? { common: 0, rare: 0, epic: 52, legendary: 34, mythic: 14 }
+          : tier === 'special'
+            ? { common: 0, rare: 16, epic: 42, legendary: 32, mythic: 10 }
+            : tier === 'toon_costume'
+              ? { common: 0, rare: 20, epic: 40, legendary: 28, mythic: 12 }
+              : tier === 'toon_pet'
+                ? { common: 12, rare: 34, epic: 34, legendary: 15, mythic: 5 }
+                : tier === 'toon_chaos'
+                  ? { common: 14, rare: 36, epic: 33, legendary: 13, mythic: 4 }
+                  : tier === 'leveled_outfit'
+                    ? { common: 10, rare: 36, epic: 36, legendary: 14, mythic: 4 }
+                    : tier === 'outfit'
+                      ? { common: 10, rare: 34, epic: 36, legendary: 15, mythic: 5 }
+                      : tier === 'epic'
+                        ? { common: 16, rare: 42, epic: 30, legendary: 10, mythic: 2 }
+                        : { common: 68, rare: 23, epic: 7, legendary: 1.7, mythic: 0.3 };
 
-      if (availableNormal.length > 0) {
-        const availableMythic = availableNormal.filter((c) => c.rarity === 'mythic');
-        const availableHigh = availableNormal.filter(
-          (c) => c.rarity === 'legendary' || c.rarity === 'epic'
-        );
-        const mythicChance =
-          tier === 'mythic'
-            ? slot % cfg.dropsPerOpen === 0
-              ? 1
-              : 0.55
-            : tier === 'special'
-              ? 0.45
-              : tier === 'toon_costume'
-                ? 0.34
-                : tier === 'toon_pet'
-                  ? 0.3
-                  : tier === 'toon_chaos'
-                    ? 0.28
-                    : tier === 'leveled_outfit'
-                      ? 0.22
-                      : tier === 'outfit'
-                        ? 0.25
-                        : tier === 'epic'
-                          ? 0.18
-                          : 0.05;
-
-        let pool = availableNormal;
-        if (availableMythic.length > 0 && Math.random() < mythicChance) {
-          pool = availableMythic;
-        } else if (
-          (tier === 'epic' ||
-            tier === 'mythic' ||
-            tier === 'special' ||
-            tier === 'toon_chaos' ||
-            tier === 'toon_pet' ||
-            tier === 'toon_costume' ||
-            tier === 'outfit' ||
-            tier === 'leveled_outfit') &&
-          availableHigh.length > 0
-        ) {
-          pool = availableHigh;
-        }
-        const chosen = pool[Math.floor(Math.random() * pool.length)];
-        unlockedSet.add(chosen.id);
-        newlyUnlockedIds.push(chosen.id);
-        pickedItems.push(chosen);
-      } else {
-        const mythicShowcase = COSMETIC_CATALOG.filter(
-          (c) =>
-            c.cost > 0 &&
-            !c.dropOnly &&
-            !c.secretQuestOnly &&
-            !c.leveledOnly &&
-            !c.redCrateOnly &&
-            !c.leagueOnly &&
-            !c.trophyRoadOnly &&
-            c.category !== 'suit' &&
-            c.rarity === 'mythic'
-        );
-        const highTierShowcase = COSMETIC_CATALOG.filter(
-          (c) =>
-            c.cost > 0 &&
-            !c.dropOnly &&
-            !c.secretQuestOnly &&
-            !c.leveledOnly &&
-            !c.redCrateOnly &&
-            !c.leagueOnly &&
-            !c.trophyRoadOnly &&
-            c.category !== 'suit' &&
-            (c.rarity === 'legendary' || c.rarity === 'epic')
-        );
-        const fallbackPool =
-          tier === 'mythic' && redCratePool.length > 0
-            ? redCratePool
-            : tier === 'toon_pet' && petsPool.length > 0
-              ? petsPool
-              : (tier === 'mythic' || tier === 'special') && mythicShowcase.length > 0
-                ? mythicShowcase
-                : (tier === 'epic' ||
-                      tier === 'mythic' ||
-                      tier === 'special' ||
-                      tier === 'toon_chaos' ||
-                      tier === 'toon_pet' ||
-                      tier === 'toon_costume' ||
-                      tier === 'outfit' ||
-                      tier === 'leveled_outfit') &&
-                    highTierShowcase.length > 0
-                  ? highTierShowcase
-                  : COSMETIC_CATALOG.filter(
-                      (c) =>
-                        c.cost > 0 &&
-                        !c.dropOnly &&
-                        !c.secretQuestOnly &&
-                        !c.leveledOnly &&
-                        !c.redCrateOnly &&
-                        !c.leagueOnly &&
-                        !c.trophyRoadOnly &&
-                        c.category !== 'suit'
-                    );
-        const showcase = fallbackPool[Math.floor(Math.random() * fallbackPool.length)];
-        pickedItems.push(showcase);
-        duplicateCount++;
-      }
+      const chosen = pickByWeightedRarity(fullNormalPool, fallbackWeights);
+      awardCandidate(chosen);
     }
 
     const duplicateRefund = duplicateCount * cfg.duplicateRefundPerSlot;
@@ -5815,49 +6040,40 @@ export default function FlappyElephantGame() {
     if (tier === 'mythic') {
       const remainingRed = redCratePool.filter((r) => !unlockedSet.has(r.id)).length;
       if (hitRedExclusiveCount > 0) {
-        note = `KIRMIZI MİTİK KASA! ${hitRedExclusiveCount} Kırmızı Kasa Özel eşyası kazandın! (Kalan: ${remainingRed}/15)`;
+        note = `KIRMIZI MİTİK KASA! ${hitRedExclusiveCount} yeni Kırmızı Kasa Özel eşyası kazandın! (Kalan: ${remainingRed}/15)`;
       } else if (remainingRed === 0) {
-        note = 'Tüm 15 Kırmızı Kasa Özel eşyası zaten açık! Mitik/Efsanevi ödül & Fıstık iadesi verildi.';
+        note = 'Tüm 15 Kırmızı Kasa Özel eşyası zaten açık! Yüksek nadirlik veya Fıstık iadesi verildi.';
       } else {
-        note = 'KIRMIZI KASA! Yüksek nadirlik eşyalar açıldı.';
+        note = 'KIRMIZI KASA! Bu açılışta Destansı/Efsanevi/Mitik eşya düştü (%22/%12 Özel şans).';
       }
     } else if (tier === 'special') {
       const remainingSpecial = specialCollection.filter((s) => !unlockedSet.has(s.id)).length;
       if (hitSpecialCount > 0) {
-        note = `İMPARATOR ÖZEL! ${hitSpecialCount} Özel Koleksiyon parçası düştü!`;
+        note = `İMPARATOR ÖZEL! ${hitSpecialCount} yeni Özel Koleksiyon parçası düştü!`;
       } else if (remainingSpecial === 0) {
-        note = 'Tüm Özel İmparator Koleksiyonu açık! Mitik/Efsanevi ödül verildi.';
+        note = 'Tüm Özel İmparator Koleksiyonu açık! Yüksek nadirlik & iade verildi.';
       } else {
-        note = 'Bu açılışta Özel Koleksiyon denk gelmedi (%35 şans) · Yüksek nadirlik ödülü verildi.';
+        note = 'Bu açılışta Özel Koleksiyon denk gelmedi (%12 şans) · Nadir/Efsanevi ödül verildi.';
       }
     } else if (tier === 'toon_pet') {
-      const remainingPets = petsPool.filter((p) => !unlockedSet.has(p.id)).length;
       if (hitToonPetCount > 0) {
         note = `ÇİZGİ PET! ${hitToonPetCount} yeni animasyonlu pet yoldaşı açtın!`;
-      } else if (remainingPets === 0) {
-        note = 'Tüm mağaza petleri zaten açık! Ekstra yüksek nadirlik ödülü verildi.';
       } else {
-        note = 'Bu tur yüksek nadirlikli kozmetik düştü · Pet şansı sıradaki kutuda!';
+        note = 'Bu tur pet yoldaşı çıkmadı (%30 şans) · Yüksek nadirlik kozmetik/iade verildi.';
       }
     } else if (tier === 'toon_costume') {
-      const remainingSuits = shopSuitsPool.filter((s) => !unlockedSet.has(s.id)).length;
       if (hitToonSuitCount > 0) {
-        note = `SÜPER KOSTÜM! ${hitToonSuitCount} yeni çizgi film kostümü kazandın!`;
-      } else if (remainingSuits === 0) {
-        note = 'Tüm çizgi kostümler zaten açık! Yüksek nadirlik kozmetik verildi.';
+        note = `SÜPER KOSTÜM! ${hitToonSuitCount} yeni kostüm kazandın!`;
       } else {
-        note = 'Bu tur kostüm çıkmadı (%22 nadir şans) · Yüksek nadirlik kozmetik verildi.';
+        note = 'Bu tur kostüm çıkmadı (%6 nadir şans) · Nadir/Destansı kozmetik veya iade verildi.';
       }
     } else if (tier === 'toon_chaos') {
-      note = 'ÇILGIN ÇİZGİ KASA! Çizgi film koleksiyonundan havalı ödül açıldı!';
+      note = 'ÇILGIN ÇİZGİ KASA! Çizgi film evreninden rastgele ödül açıldı (%42 özel havuz)!';
     } else if (tier === 'leveled_outfit') {
-      const remainingLocked = leveledOnlySuits.filter((s) => !unlockedSet.has(s.id)).length;
       if (hitLeveledCount > 0) {
-        note = `SEVİYELİ ÖZEL! ${hitLeveledCount} Seviyeli kostüm kazandın!`;
-      } else if (remainingLocked === 0) {
-        note = 'Tüm Seviyeli özel kostümler açık! Ekstra kozmetik/iade verildi.';
+        note = `SEVİYELİ ÖZEL! ${hitLeveledCount} yeni Seviyeli kostüm kazandın!`;
       } else {
-        note = 'Bu açılışta Seviyeli özel kostüm çıkmadı (%22 şans) · Destansı/Efsanevi ödül verildi.';
+        note = 'Bu açılışta Seviyeli özel kostüm çıkmadı (%7 şans) · Kozmetik/iade verildi.';
       }
     } else if (tier === 'outfit') {
       note =
@@ -6183,32 +6399,11 @@ export default function FlappyElephantGame() {
     soundEngine.playScore();
   }, []);
 
-  // Track native browser fullscreen state (including webkit vendor prefix)
+  // Responsive stage sizing for Portrait Full-Bleed Play, Unobscured Live Preview, and Landscape Mode
   useEffect(() => {
-    const getFullscreenElement = () => {
-      const doc = document as Document & { webkitFullscreenElement?: Element | null };
-      return document.fullscreenElement || doc.webkitFullscreenElement || null;
-    };
-    const onFullscreenChange = () => {
-      const active = Boolean(getFullscreenElement());
-      setIsNativeFullscreen(active);
-      if (active) {
-        setIsTheaterFullscreen(false);
-      }
-    };
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
-      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
-    };
-  }, []);
-
-  // Responsive stage sizing for Portrait Full-Bleed Play, Unobscured Live Preview, Landscape Mode, and Fullscreen
-  useEffect(() => {
-    const isCustomizing = gameState === 'TITLE_MENU' && !isFullscreen && (isShopOpen || isSellOpen);
+    const isCustomizing = gameState === 'TITLE_MENU' && (isShopOpen || isSellOpen);
     const shouldKeepIdlePortraitAspect =
-      !isFullscreen && gameState === 'TITLE_MENU' && !isLandscape && !isCustomizing;
+      gameState === 'TITLE_MENU' && !isLandscape && !isCustomizing;
 
     if (shouldKeepIdlePortraitAspect) {
       setFittedStageSize(null);
@@ -6222,7 +6417,7 @@ export default function FlappyElephantGame() {
       const availH = Math.max(140, Math.floor(wrapper.clientHeight || wrapper.getBoundingClientRect().height));
 
       // Portrait gameplay & all live preview containers fill 100% of their wrapper smoothly
-      if (isCustomizing || (gameState === 'TITLE_MENU' && isLandscape && !isFullscreen) || (!isFullscreen && !isLandscape)) {
+      if (isCustomizing || (gameState === 'TITLE_MENU' && isLandscape) || !isLandscape) {
         setFittedStageSize((prev) =>
           prev && prev.width === availW && prev.height === availH
             ? prev
@@ -6231,7 +6426,7 @@ export default function FlappyElephantGame() {
         return;
       }
 
-      // Landscape play & Fullscreen: preserve full 860:540 framing to fit arena height cleanly
+      // Landscape play: preserve full 860:540 framing to fit arena height cleanly
       const scale = Math.min(availW / WORLD_WIDTH, availH / WORLD_HEIGHT);
       const width = Math.max(240, Math.floor(WORLD_WIDTH * scale));
       const height = Math.max(150, Math.round((width * WORLD_HEIGHT) / WORLD_WIDTH));
@@ -6251,7 +6446,6 @@ export default function FlappyElephantGame() {
     }
     window.addEventListener('resize', computeSize);
     window.addEventListener('orientationchange', computeSize);
-    document.addEventListener('fullscreenchange', computeSize);
     return () => {
       cancelAnimationFrame(rafId);
       window.clearTimeout(t1);
@@ -6259,47 +6453,8 @@ export default function FlappyElephantGame() {
       if (ro) ro.disconnect();
       window.removeEventListener('resize', computeSize);
       window.removeEventListener('orientationchange', computeSize);
-      document.removeEventListener('fullscreenchange', computeSize);
     };
-  }, [isFullscreen, gameState, isLandscape, isShopOpen, isSellOpen]);
-
-  useEffect(() => {
-    const anyModalOpen =
-      isShopOpen ||
-      isSellOpen ||
-      isDailyQuestsOpen ||
-      isLeaderboardOpen ||
-      isSettingsOpen ||
-      isGuestNameModalOpen ||
-      isSavedCharsOpen ||
-      isAchievementsOpen ||
-      isIslandsMapOpen ||
-      isCreatorPanelOpen ||
-      isCompetitiveOpen ||
-      isDailyArenaOpen ||
-      isCraftGiftOpen ||
-      isAuthModalOpen ||
-      Boolean(rareExplosionItem);
-    if (anyModalOpen && document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    }
-  }, [
-    isAchievementsOpen,
-    isAuthModalOpen,
-    isCompetitiveOpen,
-    isCraftGiftOpen,
-    isCreatorPanelOpen,
-    isDailyArenaOpen,
-    isDailyQuestsOpen,
-    isGuestNameModalOpen,
-    isIslandsMapOpen,
-    isLeaderboardOpen,
-    isSavedCharsOpen,
-    isSellOpen,
-    isSettingsOpen,
-    isShopOpen,
-    rareExplosionItem,
-  ]);
+  }, [gameState, isLandscape, isShopOpen, isSellOpen]);
 
   const handleSignOut = useCallback(() => {
     flushPendingCloudSave();
@@ -6402,59 +6557,13 @@ export default function FlappyElephantGame() {
     signOutUser().catch(() => {});
   }, [flushPendingCloudSave]);
 
-  const toggleFullscreen = useCallback(async () => {
-    const target = stageContainerRef.current as
-      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
-      | null;
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element | null;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
-    const fsElement = document.fullscreenElement || doc.webkitFullscreenElement || null;
-
-    if (fsElement || isNativeFullscreen || isTheaterFullscreen) {
-      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
-        try {
-          await document.exitFullscreen();
-        } catch {
-          // Ignore exit error and reset state below
-        }
-      } else if (doc.webkitFullscreenElement && typeof doc.webkitExitFullscreen === 'function') {
-        try {
-          await doc.webkitExitFullscreen();
-        } catch {
-          // Ignore exit error and reset state below
-        }
-      }
-      setIsNativeFullscreen(false);
-      setIsTheaterFullscreen(false);
-      return;
-    }
-
-    if (target) {
-      if (typeof target.requestFullscreen === 'function') {
-        try {
-          await target.requestFullscreen();
-          return;
-        } catch {
-          // Iframe may block native Fullscreen API; fall back seamlessly to CSS Theater Fullscreen
-        }
-      } else if (typeof target.webkitRequestFullscreen === 'function') {
-        try {
-          await target.webkitRequestFullscreen();
-          setIsNativeFullscreen(true);
-          return;
-        } catch {
-          // Fall back to CSS Theater Fullscreen
-        }
-      }
-    }
-    setIsTheaterFullscreen(true);
-  }, [isNativeFullscreen, isTheaterFullscreen]);
-
   // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
       if (
         isShopOpen ||
         isSellOpen ||
@@ -6466,77 +6575,73 @@ export default function FlappyElephantGame() {
         isAchievementsOpen ||
         isIslandsMapOpen ||
         isCreatorPanelOpen ||
-        isDailyArenaOpen ||
+        isAuthModalOpen ||
         isCraftGiftOpen ||
-        isAuthModalOpen
+        isDailyArenaOpen
       ) {
-        if (e.code === 'Escape') {
-          setIsShopOpen(false);
-          setIsSellOpen(false);
-          setIsDailyQuestsOpen(false);
-          setIsLeaderboardOpen(false);
-          setIsSettingsOpen(false);
-          setIsGuestNameModalOpen(false);
-          setIsSavedCharsOpen(false);
-          setIsAchievementsOpen(false);
-          setIsIslandsMapOpen(false);
-          setIsCreatorPanelOpen(false);
-          setIsDailyArenaOpen(false);
-          setIsCraftGiftOpen(false);
-          setIsAuthModalOpen(false);
-        }
         return;
       }
-      if (e.code === 'Escape' && (isTheaterFullscreen || isNativeFullscreen)) {
-        e.preventDefault();
-        toggleFullscreen();
-        return;
-      }
-      if (e.code === 'KeyF' && !e.repeat) {
-        e.preventDefault();
-        toggleFullscreen();
-        return;
-      }
-      if (e.repeat) return;
-
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
         e.preventDefault();
         const state = gameStateRef.current;
         if (state === 'PLAYING') {
-          flap();
-        } else if (state === 'TITLE_MENU') {
+          isHoldingInputRef.current = true;
+          if (!e.repeat) {
+            flap();
+          }
+        } else if (!e.repeat && state === 'TITLE_MENU') {
           startGame();
-        } else if (state === 'GAME_OVER') {
-          if (performance.now() - gameOverTimestampRef.current > 420) {
+        } else if (!e.repeat && state === 'GAME_OVER') {
+          if (performance.now() - gameOverTimestampRef.current >= 2000) {
             if (dailyArenaModeRef.current === 'daily_boss' || dailyArenaModeRef.current === 'time_attack') {
               startDailyArenaRun(dailyArenaModeRef.current);
             } else {
               startGame();
             }
           }
-        } else if (state === 'LEVEL_COMPLETE') {
-          if (performance.now() - gameOverTimestampRef.current > 420) {
+        } else if (!e.repeat && state === 'LEVEL_COMPLETE') {
+          if (performance.now() - gameOverTimestampRef.current >= 900) {
             if (dailyArenaModeRef.current === 'daily_boss' || dailyArenaModeRef.current === 'time_attack') {
               startDailyArenaRun(dailyArenaModeRef.current);
             } else {
               startGame(selectedLevelRef.current + 1);
             }
           }
-        } else if (state === 'PAUSED') {
+        } else if (!e.repeat && state === 'PAUSED') {
           togglePause();
         }
-      } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      } else if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) {
         if (gameStateRef.current === 'PLAYING' || gameStateRef.current === 'PAUSED') {
           e.preventDefault();
           togglePause();
         }
-      } else if (e.code === 'KeyM') {
+      } else if (!e.repeat && e.code === 'KeyM') {
         toggleMute();
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        isHoldingInputRef.current = false;
+      }
+    };
+
+    const releaseHold = () => {
+      isHoldingInputRef.current = false;
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerup', releaseHold);
+    window.addEventListener('pointercancel', releaseHold);
+    window.addEventListener('blur', releaseHold);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', releaseHold);
+      window.removeEventListener('pointercancel', releaseHold);
+      window.removeEventListener('blur', releaseHold);
+    };
   }, [
     flap,
     isAchievementsOpen,
@@ -6548,15 +6653,12 @@ export default function FlappyElephantGame() {
     isGuestNameModalOpen,
     isIslandsMapOpen,
     isLeaderboardOpen,
-    isNativeFullscreen,
     isSavedCharsOpen,
     isSellOpen,
     isSettingsOpen,
     isShopOpen,
-    isTheaterFullscreen,
     startDailyArenaRun,
     startGame,
-    toggleFullscreen,
     toggleMute,
     togglePause,
   ]);
@@ -6577,20 +6679,157 @@ export default function FlappyElephantGame() {
       }
       const cfg = DIFFICULTY_CONFIGS[activeDifficultyRef.current];
       const isLeveled = gameModeRef.current === 'leveled' && dailyArenaModeRef.current === 'none';
+      const isLeague = gameModeRef.current === 'league' && dailyArenaModeRef.current === 'none';
+      const activeStyle: LeveledPlayStyle = isLeveled ? leveledPlayStyleRef.current : 'classic';
       const levelCfg = isLeveled ? getLevelConfig(selectedLevelRef.current) : null;
+      const leagueRules = isLeague ? getLeagueArenaRules(seasonLeagueRef.current.leaguePoints) : null;
       if (levelCfg && pipeSpawnCountRef.current >= levelCfg.targetPipes) {
         return;
       }
 
-      const activeGap = levelCfg ? Math.max(122, cfg.gap - levelCfg.gapReduction) : cfg.gap;
       const playableHeight = WORLD_HEIGHT - GROUND_HEIGHT;
+
+      // Custom Mode 1: Paraşüt & Gülle (Thermal Updrafts & Shatterable Crystal Walls)
+      if (activeStyle === 'gravity_ears' && levelCfg) {
+        const activeGap = Math.max(146, cfg.gap - Math.round(levelCfg.gapReduction * 0.7) + 22);
+        const minGapTop = 58;
+        const maxGapTop = playableHeight - activeGap - 58;
+        const lastGate = thermalBarriersRef.current[thermalBarriersRef.current.length - 1];
+        const gapTop = lastGate
+          ? Math.max(
+              minGapTop,
+              Math.min(maxGapTop, lastGate.gapTop + (Math.random() - 0.5) * 145)
+            )
+          : (minGapTop + maxGapTop) * 0.5;
+        const gateWidth = 74;
+        const gateX = WORLD_WIDTH + 40;
+        pipeSpawnCountRef.current += 1;
+
+        const isCrystal = pipeSpawnCountRef.current % 2 === 0;
+        const isMoving = Boolean(levelCfg.movingPipeChance > 0 && Math.random() < levelCfg.movingPipeChance * 0.75);
+        thermalBarriersRef.current.push({
+          id: nextEntityIdRef.current++,
+          x: gateX,
+          width: gateWidth,
+          gateKind: isCrystal ? 'crystal_wall' : 'thermal_updraft',
+          gapTop,
+          gapHeight: activeGap,
+          crystalBroken: false,
+          passed: false,
+          baseGapTop: isMoving ? gapTop : undefined,
+          moveAmp: isMoving ? levelCfg.movingPipeAmplitude * 0.85 : undefined,
+          moveSpeed: isMoving ? levelCfg.movingPipeSpeed : undefined,
+          movePhase: isMoving ? Math.random() * Math.PI * 2 : undefined,
+        });
+
+        if (!levelCfg.isBoss && pipeSpawnCountRef.current === levelCfg.targetPipes) {
+          finishGateRef.current = {
+            x: gateX + gateWidth + 190,
+            level: levelCfg.level,
+            isBoss: levelCfg.isBoss,
+            crossed: false,
+          };
+        }
+
+        if (pipeSpawnCountRef.current % 4 === 0) {
+          cratesRef.current.push({
+            id: nextEntityIdRef.current++,
+            x: gateX + gateWidth * 0.5,
+            y: gapTop + activeGap * 0.5,
+            size: 26,
+            collected: false,
+            bobPhase: Math.random() * Math.PI * 2,
+          });
+        } else {
+          peanutsRef.current.push({
+            id: nextEntityIdRef.current++,
+            x: gateX + gateWidth * 0.5,
+            y: gapTop + activeGap * (0.32 + Math.random() * 0.36),
+            radius: 13,
+            collected: false,
+            bobPhase: Math.random() * Math.PI * 2,
+          });
+        }
+        return;
+      }
+
+      // Custom Mode 4: Hortum Sarkaçı (Sky Anchor Rings + Floating Storm Clouds)
+      if (activeStyle === 'trunk_swing' && levelCfg) {
+        const ringX = WORLD_WIDTH + 55;
+        const ringY = 82 + Math.random() * 140;
+        pipeSpawnCountRef.current += 1;
+
+        swingRingsRef.current.push({
+          id: nextEntityIdRef.current++,
+          x: ringX,
+          y: ringY,
+          radius: 22,
+          bobPhase: Math.random() * Math.PI * 2,
+          swung: false,
+        });
+
+        // Place a readable Storm Cloud hazard well below or offset from the ring arc
+        if (pipeSpawnCountRef.current >= 2 && (pipeSpawnCountRef.current % 2 === 0 || levelCfg.level >= 4)) {
+          const hazardRadius = Math.min(27, 20 + Math.floor(levelCfg.level * 0.35));
+          const placeBelow = ringY < playableHeight * 0.45;
+          const hazardY = placeBelow
+            ? Math.min(playableHeight - 75, ringY + 150 + Math.random() * 45)
+            : Math.max(70, ringY - 125);
+          if (Math.abs(hazardY - ringY) >= 100) {
+            stormCloudsRef.current.push({
+              id: nextEntityIdRef.current++,
+              x: ringX + 95,
+              y: hazardY,
+              radius: hazardRadius,
+              bobPhase: Math.random() * Math.PI * 2,
+              driftAmp: levelCfg.level >= 3 ? 16 : 8,
+            });
+          }
+        }
+
+        if (!levelCfg.isBoss && pipeSpawnCountRef.current === levelCfg.targetPipes) {
+          finishGateRef.current = {
+            x: ringX + 210,
+            level: levelCfg.level,
+            isBoss: levelCfg.isBoss,
+            crossed: false,
+          };
+        }
+
+        if (pipeSpawnCountRef.current % 4 === 0) {
+          cratesRef.current.push({
+            id: nextEntityIdRef.current++,
+            x: ringX + 55,
+            y: Math.min(playableHeight - 85, ringY + 95),
+            size: 26,
+            collected: false,
+            bobPhase: Math.random() * Math.PI * 2,
+          });
+        } else {
+          peanutsRef.current.push({
+            id: nextEntityIdRef.current++,
+            x: ringX + 40,
+            y: Math.min(playableHeight - 85, ringY + 88),
+            radius: 13,
+            collected: false,
+            bobPhase: Math.random() * Math.PI * 2,
+          });
+        }
+        return;
+      }
+
+      const activeGap = levelCfg
+        ? Math.max(122, cfg.gap - levelCfg.gapReduction)
+        : leagueRules
+          ? Math.max(126, cfg.gap - leagueRules.gapReduction)
+          : cfg.gap;
       const minGapTop = 64;
       const maxGapTop = playableHeight - activeGap - 64;
 
       const lastPipe = pipesRef.current[pipesRef.current.length - 1];
       let gapTop: number;
       if (lastPipe) {
-        const maxDelta = activeDifficultyRef.current === 'turbo' ? 165 : 135;
+        const maxDelta = activeDifficultyRef.current === 'turbo' ? 165 : isLeague ? 148 : 135;
         const lowBound = Math.max(minGapTop, lastPipe.gapTop - maxDelta);
         const highBound = Math.min(maxGapTop, lastPipe.gapTop + maxDelta);
         gapTop = lowBound + Math.random() * (highBound - lowBound);
@@ -6603,12 +6842,21 @@ export default function FlappyElephantGame() {
       const pipeX = WORLD_WIDTH + 40;
       pipeSpawnCountRef.current += 1;
 
-      const isMovingPipe =
-        Boolean(levelCfg) &&
-        levelCfg!.movingPipeChance > 0 &&
-        Math.random() < levelCfg!.movingPipeChance;
-      const moveAmp = isMovingPipe ? levelCfg!.movingPipeAmplitude : 0;
-      const moveSpeed = isMovingPipe ? levelCfg!.movingPipeSpeed : 0;
+      const isMovingPipe = Boolean(
+        (levelCfg && levelCfg.movingPipeChance > 0 && Math.random() < levelCfg.movingPipeChance) ||
+          (leagueRules && pipeSpawnCountRef.current >= 3 && Math.random() < leagueRules.movingPipeChance)
+      );
+      const moveAmp = isMovingPipe
+        ? levelCfg
+          ? levelCfg.movingPipeAmplitude
+          : leagueRules!.movingPipeAmp
+        : 0;
+      const moveSpeed = isMovingPipe
+        ? levelCfg
+          ? levelCfg.movingPipeSpeed
+          : leagueRules!.movingPipeSpeed
+        : 0;
+      const isRankedGold = isLeague && pipeSpawnCountRef.current % 5 === 0;
 
       pipesRef.current.push({
         id: nextEntityIdRef.current++,
@@ -6621,6 +6869,7 @@ export default function FlappyElephantGame() {
         moveAmp: isMovingPipe ? moveAmp : undefined,
         moveSpeed: isMovingPipe ? moveSpeed : undefined,
         movePhase: isMovingPipe ? Math.random() * Math.PI * 2 : undefined,
+        isRankedGold,
       });
 
       if (levelCfg && !levelCfg.isBoss && pipeSpawnCountRef.current === levelCfg.targetPipes) {
@@ -6681,7 +6930,12 @@ export default function FlappyElephantGame() {
       const bodyCfg = BODY_TYPE_CONFIGS[activeBodyTypeRef.current];
       const isDailyArena = dailyArenaModeRef.current !== 'none';
       const isLeveled = gameModeRef.current === 'leveled' && !isDailyArena;
+      const isLeague = gameModeRef.current === 'league' && !isDailyArena;
+      const activeLeveledStyle: LeveledPlayStyle = isLeveled ? leveledPlayStyleRef.current : 'classic';
       const activeLevelCfg = isLeveled ? getLevelConfig(selectedLevelRef.current) : null;
+      const activeLeagueRules = isLeague
+        ? getLeagueArenaRules(seasonLeagueRef.current.leaguePoints)
+        : null;
       const playableHeight = WORLD_HEIGHT - GROUND_HEIGHT;
 
       if (state !== 'PAUSED') {
@@ -6729,26 +6983,26 @@ export default function FlappyElephantGame() {
         }
       } else if (state === 'PLAYING') {
         const creatorSpeedMult = isUserCreator(userRef.current) ? speedMultiplierRef.current : 1;
-        const levelSpeedMult = activeLevelCfg ? activeLevelCfg.speedMultiplier : 1;
+        const levelSpeedMult = activeLevelCfg
+          ? activeLevelCfg.speedMultiplier
+          : activeLeagueRules
+            ? activeLeagueRules.speedMultiplier *
+              (1 + Math.min(0.18, Math.floor(scoreRef.current / 10) * 0.015))
+            : 1;
         const timeAttackSpeedMult = dailyArenaModeRef.current === 'time_attack' ? 1.14 : 1;
-        const activeSpeed = cfg.speed * levelSpeedMult * timeAttackSpeedMult * creatorSpeedMult;
+        let swingSpeedMult = 1;
+        if (activeLeveledStyle === 'trunk_swing') {
+          if (swingStateRef.current.surgeTimer > 0) {
+            swingStateRef.current.surgeTimer = Math.max(0, swingStateRef.current.surgeTimer - dt);
+          }
+          const surgeFactor = swingStateRef.current.surgeTimer / 0.72;
+          const latchedBonus = swingStateRef.current.activeRingId !== null ? 0.14 : 0;
+          swingSpeedMult = 1.44 + latchedBonus + surgeFactor * 0.42;
+        }
+        const activeSpeed =
+          cfg.speed * levelSpeedMult * timeAttackSpeedMult * creatorSpeedMult * swingSpeedMult;
 
         if (!levelClearingRef.current?.active) {
-          const runElapsed = Math.max(0, (now - runStartMsRef.current) / 1000);
-          const nextWeather = getDynamicWeatherForRun({
-            enabled: dynamicWeatherEnabledRef.current,
-            score: scoreRef.current,
-            elapsedSec: runElapsed,
-            isBossActive: Boolean(bossRef.current && bossRef.current.active && !bossRef.current.defeated),
-          });
-          if (nextWeather !== activeWeatherRef.current) {
-            activeWeatherRef.current = nextWeather;
-            setActiveWeather(nextWeather);
-            if (dynamicWeatherEnabledRef.current && runElapsed > 1.0) {
-              showBanner(WEATHER_PHASE_CONFIGS[nextWeather].bannerText, 2400);
-            }
-          }
-
           if (dailyArenaModeRef.current === 'time_attack') {
             timeAttackRemainingRef.current = Math.max(0, timeAttackRemainingRef.current - dt);
             const nextSec = Math.ceil(timeAttackRemainingRef.current);
@@ -6832,9 +7086,86 @@ export default function FlappyElephantGame() {
           }
         }
 
-        el.vy = Math.min(520, el.vy + cfg.gravity * bodyCfg.gravityMult * dt);
-        el.y += el.vy * dt;
-        el.earPhase += dt * 7;
+        if (activeLeveledStyle === 'gravity_ears') {
+          const isHolding = isHoldingInputRef.current;
+          const insideThermal = thermalBarriersRef.current.some(
+            (g) =>
+              g.gateKind === 'thermal_updraft' &&
+              el.x >= g.x - 14 &&
+              el.x <= g.x + g.width + 14
+          );
+          if (isHolding && insideThermal) {
+            el.vy = Math.max(-305, el.vy - 1350 * dt);
+          } else {
+            const gravMult = isHolding ? 0.28 : 1.48;
+            const maxFall = isHolding ? 108 : 620;
+            el.vy = Math.min(maxFall, el.vy + cfg.gravity * bodyCfg.gravityMult * gravMult * dt);
+          }
+          el.y += el.vy * dt;
+          el.earPhase += dt * (isHolding ? 12 : 4);
+        } else if (activeLeveledStyle === 'trunk_swing') {
+          const isHolding = isHoldingInputRef.current;
+          let latchedRing: SkyAnchorRing | null = null;
+          if (isHolding) {
+            if (swingStateRef.current.activeRingId !== null) {
+              latchedRing =
+                swingRingsRef.current.find((r) => r.id === swingStateRef.current.activeRingId) || null;
+              if (!latchedRing || latchedRing.x < el.x - 140) {
+                if (latchedRing) {
+                  el.vy = Math.min(-315, el.vy - 165);
+                  swingStateRef.current.surgeTimer = 0.72;
+                  spawnTrailParticles(el.x, el.y, 7, true);
+                }
+                swingStateRef.current.activeRingId = null;
+                latchedRing = null;
+              }
+            }
+            if (!latchedRing) {
+              let best: SkyAnchorRing | null = null;
+              let bestD = 345;
+              for (const r of swingRingsRef.current) {
+                if (r.x < el.x - 45 || r.x > el.x + 315) continue;
+                const ry = r.y + Math.sin(timeRef.current * 2.8 + r.bobPhase) * 6;
+                const d = Math.hypot(r.x - el.x, ry - el.y);
+                if (d < bestD) {
+                  bestD = d;
+                  best = r;
+                }
+              }
+              if (best) {
+                swingStateRef.current.activeRingId = best.id;
+                best.swung = true;
+                latchedRing = best;
+                soundEngine.playFlap();
+              }
+            }
+          } else if (swingStateRef.current.activeRingId !== null) {
+            // Release launch boost!
+            el.vy = Math.min(-315, el.vy - 185);
+            swingStateRef.current.activeRingId = null;
+            swingStateRef.current.surgeTimer = 0.72;
+            spawnTrailParticles(el.x, el.y, 8, true);
+          }
+
+          if (latchedRing) {
+            const ry = latchedRing.y + Math.sin(timeRef.current * 2.8 + latchedRing.bobPhase) * 6;
+            const targetArcY = Math.min(playableHeight - 54, ry + 84);
+            const forwardBoost = el.x >= latchedRing.x - 28 ? -325 : 0;
+            el.vy += ((targetArcY - el.y) * 16.5 - el.vy * 3.4 + forwardBoost) * dt;
+            el.vy = Math.max(-495, Math.min(460, el.vy));
+            el.earPhase += dt * 13;
+          } else {
+            const gravMult = isHolding ? 0.62 : 0.96;
+            const maxFall = isHolding ? 310 : 475;
+            el.vy = Math.min(maxFall, el.vy + cfg.gravity * gravMult * dt);
+            el.earPhase += dt * 9.5;
+          }
+          el.y += el.vy * dt;
+        } else {
+          el.vy = Math.min(520, el.vy + cfg.gravity * bodyCfg.gravityMult * dt);
+          el.y += el.vy * dt;
+          el.earPhase += dt * 7;
+        }
         el.scarfWave += dt * 2.5;
         if (el.earFlapTimer > 0) {
           el.earFlapTimer = Math.max(0, el.earFlapTimer - dt);
@@ -6897,7 +7228,9 @@ export default function FlappyElephantGame() {
           dailyArenaModeRef.current !== 'daily_boss' &&
           (!activeLevelCfg || pipeSpawnCountRef.current < activeLevelCfg.targetPipes)
         ) {
-          spawnTimerRef.current -= dt * levelSpeedMult * timeAttackSpeedMult * creatorSpeedMult;
+          const swingSpawnRate = activeLeveledStyle === 'trunk_swing' ? 1.52 : 1;
+          spawnTimerRef.current -=
+            dt * levelSpeedMult * timeAttackSpeedMult * creatorSpeedMult * swingSpawnRate;
           if (spawnTimerRef.current <= 0) {
             spawnPipeAndRewards();
             spawnTimerRef.current = cfg.spawnInterval;
@@ -6923,10 +7256,28 @@ export default function FlappyElephantGame() {
             totalPipesPassedRef.current += 1;
             setTotalPipesPassed(totalPipesPassedRef.current);
             setLevelPipesCleared(runPipesPassedRef.current);
-            const pipePoints = activeDifficultyRef.current === 'turbo' ? 2 : 1;
+            const basePassPoints = activeDifficultyRef.current === 'turbo' ? 2 : 1;
+            const rankedGoldExtra = pipe.isRankedGold ? 2 : 0;
+            const pipePoints = basePassPoints + rankedGoldExtra;
             scoreRef.current += pipePoints;
             setScore(scoreRef.current);
-            spawnScoreEffect(el.x, el.y - 18, `+${pipePoints}`);
+            spawnScoreEffect(
+              el.x,
+              el.y - 18,
+              pipe.isRankedGold ? `+${pipePoints} ★ LİG!` : `+${pipePoints}`
+            );
+            if (pipe.isRankedGold) {
+              setPeanutBank((prev) => prev + 3);
+              setPeanutsCollected((prev) => prev + 3);
+              floatingTextsRef.current.push({
+                x: el.x + 20,
+                y: Math.max(46, el.y - 34),
+                text: '+3F LİG KAPISI',
+                color: '#FACC15',
+                life: 0.95,
+                maxLife: 0.95,
+              });
+            }
             const weatherCfg = WEATHER_PHASE_CONFIGS[activeWeatherRef.current];
             if (
               weatherCfg.pipeIntervalBonus > 0 &&
@@ -6982,6 +7333,137 @@ export default function FlappyElephantGame() {
 
         pipesRef.current = pipesRef.current.filter((p) => p.x + p.width > -40);
 
+        // Paraşüt & Gülle gates update & collision
+        if (thermalBarriersRef.current.length > 0) {
+          for (const gate of thermalBarriersRef.current) {
+            gate.x -= activeSpeed * dt;
+            if (gate.moveAmp && gate.baseGapTop !== undefined) {
+              const osc = Math.sin(timeRef.current * (gate.moveSpeed || 2) + (gate.movePhase || 0));
+              gate.gapTop = Math.max(
+                44,
+                Math.min(playableHeight - gate.gapHeight - 44, gate.baseGapTop + osc * gate.moveAmp)
+              );
+            }
+
+            if (!gate.passed && gate.x + gate.width < el.x) {
+              gate.passed = true;
+              runPipesPassedRef.current += 1;
+              totalPipesPassedRef.current += 1;
+              setTotalPipesPassed(totalPipesPassedRef.current);
+              setLevelPipesCleared(runPipesPassedRef.current);
+              const pts = activeDifficultyRef.current === 'turbo' ? 2 : 1;
+              scoreRef.current += pts;
+              setScore(scoreRef.current);
+              spawnScoreEffect(el.x, el.y - 18, `+${pts}`);
+              grantPlayerXp(2);
+              grantBattlePassXp(8);
+              checkAndUnlockLeveledAchievements();
+              checkAndUnlockSecretAchievements();
+              advanceDailyQuests('pipe');
+              advanceBattlePassQuests('pipe');
+              soundEngine.playScore();
+            }
+
+            if (el.invincibleTimer <= 0 && !isGodActive) {
+              const closestX = Math.max(gate.x, Math.min(el.x, gate.x + gate.width));
+              const closestTopY = Math.max(0, Math.min(el.y, gate.gapTop));
+              const distTopSq = (el.x - closestX) ** 2 + (el.y - closestTopY) ** 2;
+              const bottomY = gate.gapTop + gate.gapHeight;
+              const closestBotY = Math.max(bottomY, Math.min(el.y, playableHeight));
+              const distBotSq = (el.x - closestX) ** 2 + (el.y - closestBotY) ** 2;
+
+              if (distTopSq < hitboxRadius ** 2 || distBotSq < hitboxRadius ** 2) {
+                if (hasActiveShieldRef.current) {
+                  consumeActiveShield('Savan Kalkanı Kırıldı!');
+                } else {
+                  triggerGameOver();
+                  break;
+                }
+              } else if (
+                gate.gateKind === 'crystal_wall' &&
+                !gate.crystalBroken &&
+                el.x + hitboxRadius >= gate.x + 10 &&
+                el.x - hitboxRadius <= gate.x + gate.width - 10 &&
+                el.y > gate.gapTop &&
+                el.y < bottomY
+              ) {
+                // Cannonball mode (!holding) smashes the crystal wall cleanly!
+                if (!isHoldingInputRef.current) {
+                  gate.crystalBroken = true;
+                  flashAlphaRef.current = 0.24;
+                  scoreRef.current += 2;
+                  setScore(scoreRef.current);
+                  setPeanutBank((prev) => prev + 1);
+                  setPeanutsCollected((prev) => prev + 1);
+                  spawnCrateParticles(gate.x + gate.width * 0.5, el.y);
+                  floatingTextsRef.current.push({
+                    x: gate.x + gate.width * 0.5,
+                    y: el.y - 22,
+                    text: 'KRİSTAL KIRILDI! +2',
+                    color: '#67E8F9',
+                    life: 0.9,
+                    maxLife: 0.9,
+                  });
+                  soundEngine.playCrateUnlock();
+                } else if (hasActiveShieldRef.current) {
+                  gate.crystalBroken = true;
+                  consumeActiveShield('Paraşüt Kristale Takıldı!');
+                } else {
+                  triggerGameOver();
+                  break;
+                }
+              }
+            }
+          }
+          thermalBarriersRef.current = thermalBarriersRef.current.filter((g) => g.x + g.width > -50);
+        }
+
+        // Hortum Sarkaçı rings & storm cloud hazards update
+        if (swingRingsRef.current.length > 0) {
+          for (const ring of swingRingsRef.current) {
+            ring.x -= activeSpeed * dt;
+            if (!countedRingIdsRef.current.has(ring.id) && ring.x + 12 < el.x) {
+              countedRingIdsRef.current.add(ring.id);
+              runPipesPassedRef.current += 1;
+              totalPipesPassedRef.current += 1;
+              setTotalPipesPassed(totalPipesPassedRef.current);
+              setLevelPipesCleared(runPipesPassedRef.current);
+              const pts = (activeDifficultyRef.current === 'turbo' ? 2 : 1) + (ring.swung ? 1 : 0);
+              scoreRef.current += pts;
+              setScore(scoreRef.current);
+              spawnScoreEffect(el.x, el.y - 18, ring.swung ? `+${pts} SARKAÇ!` : `+${pts}`);
+              grantPlayerXp(2);
+              grantBattlePassXp(8);
+              checkAndUnlockLeveledAchievements();
+              checkAndUnlockSecretAchievements();
+              advanceDailyQuests('pipe');
+              advanceBattlePassQuests('pipe');
+              soundEngine.playScore();
+            }
+          }
+          swingRingsRef.current = swingRingsRef.current.filter((r) => r.x > -160);
+        }
+
+        if (stormCloudsRef.current.length > 0) {
+          for (const cloudHazard of stormCloudsRef.current) {
+            cloudHazard.x -= activeSpeed * dt;
+            const cy = cloudHazard.y + Math.sin(timeRef.current * 2.4 + cloudHazard.bobPhase) * cloudHazard.driftAmp;
+            if (el.invincibleTimer <= 0 && !isGodActive) {
+              const dist = Math.hypot(el.x - cloudHazard.x, el.y - cy);
+              if (dist < hitboxRadius + cloudHazard.radius - 5) {
+                if (hasActiveShieldRef.current) {
+                  cloudHazard.x = -999;
+                  consumeActiveShield('Fırtına Bulutu Savuşturuldu!');
+                } else {
+                  triggerGameOver();
+                  break;
+                }
+              }
+            }
+          }
+          stormCloudsRef.current = stormCloudsRef.current.filter((h) => h.x > -60);
+        }
+
         if (finishGateRef.current) {
           finishGateRef.current.x -= activeSpeed * dt;
           if (!finishGateRef.current.crossed && el.x >= finishGateRef.current.x) {
@@ -7023,7 +7505,9 @@ export default function FlappyElephantGame() {
           !bossRef.current &&
           !finishGateRef.current &&
           pipeSpawnCountRef.current >= activeLevelCfg.targetPipes &&
-          pipesRef.current.every((p) => p.x + p.width < el.x + 90)
+          pipesRef.current.every((p) => p.x + p.width < el.x + 90) &&
+          thermalBarriersRef.current.every((g) => g.x + g.width < el.x + 90) &&
+          swingRingsRef.current.every((r) => r.x < el.x + 90)
         ) {
           const spawnedBoss = createBossForLevel(activeLevelCfg.level, activeLevelCfg.bossKind);
           bossRef.current = spawnedBoss;
@@ -7471,11 +7955,68 @@ export default function FlappyElephantGame() {
         offsetY = Math.round((canvas.height - WORLD_HEIGHT * scale) * 0.5);
       }
 
+      const leagueTierBiomeIdx =
+        gameModeRef.current === 'league'
+          ? getLeagueTierForPoints(seasonLeagueRef.current.leaguePoints).order * 2
+          : null;
+      const resolvedBiomeIdxOverride = activeLevelCfg
+        ? activeLevelCfg.biomeIndex
+        : leagueTierBiomeIdx;
+      const styleBiomeOverride = isLeveled
+        ? LEVELED_PLAY_STYLE_CONFIGS[activeLeveledStyle].biomeId || null
+        : null;
+      const activeBiomeIdOverride =
+        (isUserCreator(userRef.current) ? creatorBiomeOverrideRef.current : null) ||
+        styleBiomeOverride;
       const activeBiome = getBiomeTheme(
         scoreRef.current,
-        isUserCreator(userRef.current) ? creatorBiomeOverrideRef.current : null,
-        activeLevelCfg ? activeLevelCfg.biomeIndex : null
+        activeBiomeIdOverride,
+        resolvedBiomeIdxOverride
       );
+
+      let nearestRingAnchor: { x: number; y: number } | null = null;
+      let activeSwingAnchor: { x: number; y: number } | null = null;
+      if (activeLeveledStyle === 'trunk_swing' && state === 'PLAYING') {
+        if (swingStateRef.current.activeRingId !== null) {
+          const r = swingRingsRef.current.find((item) => item.id === swingStateRef.current.activeRingId);
+          if (r) {
+            activeSwingAnchor = {
+              x: r.x,
+              y: r.y + Math.sin(timeRef.current * 2.8 + r.bobPhase) * 6,
+            };
+          }
+        }
+        let bestD = 300;
+        for (const r of swingRingsRef.current) {
+          if (r.x < el.x - 40 || r.x > el.x + 280) continue;
+          const ry = r.y + Math.sin(timeRef.current * 2.8 + r.bobPhase) * 6;
+          const d = Math.hypot(r.x - el.x, ry - el.y);
+          if (d < bestD) {
+            bestD = d;
+            nearestRingAnchor = { x: r.x, y: ry };
+          }
+        }
+      }
+      const leveledPlayVisuals: LeveledPlayVisualState | null = isLeveled
+        ? {
+            style: activeLeveledStyle,
+            parachuteOpen:
+              activeLeveledStyle === 'gravity_ears' && state === 'PLAYING' && isHoldingInputRef.current,
+            cannonballActive:
+              activeLeveledStyle === 'gravity_ears' && state === 'PLAYING' && !isHoldingInputRef.current,
+            swingAnchor: activeSwingAnchor,
+            nearestAnchor: nearestRingAnchor,
+            thermalBarriers: thermalBarriersRef.current,
+            swingRings: swingRingsRef.current,
+            stormClouds: stormCloudsRef.current,
+          }
+        : null;
+      const previewOrPlayWeather: DynamicWeatherType =
+        state === 'TITLE_MENU'
+          ? isLeveled
+            ? LEVELED_PLAY_STYLE_CONFIGS[activeLeveledStyle].weatherId || 'clear'
+            : 'clear'
+          : activeWeatherRef.current;
 
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -7514,13 +8055,14 @@ export default function FlappyElephantGame() {
         groundOffset: groundOffsetRef.current,
         bgOffset: bgOffsetRef.current,
         score: scoreRef.current,
-        biomeIndexOverride: activeLevelCfg ? activeLevelCfg.biomeIndex : null,
-        biomeIdOverride: isUserCreator(userRef.current) ? creatorBiomeOverrideRef.current : null,
+        biomeIndexOverride: resolvedBiomeIdxOverride,
+        biomeIdOverride: activeBiomeIdOverride,
         time: timeRef.current,
         flashAlpha: flashAlphaRef.current,
         mobilePerf,
         entryEffect: entryFxRef.current,
-        weatherPhase: state === 'TITLE_MENU' ? 'clear' : activeWeatherRef.current,
+        weatherPhase: previewOrPlayWeather,
+        leveledPlayVisuals,
       });
 
       // Crisp upper arena horizon guide when portrait sky extends above y=0
@@ -7604,20 +8146,29 @@ export default function FlappyElephantGame() {
   const ownershipSummary = getCosmeticOwnershipSummary(unlockedIds);
   const ownedNameColorCount = Math.max(0, new Set(['name_default', ...unlockedNameColors]).size - 1);
   const currentLevelConfig = getLevelConfig(selectedLevel);
-  const activeBodyType: BodyType = gameMode === 'leveled' ? 'normal' : bodyType;
+  const currentLeagueRules = getLeagueArenaRules(seasonLeague.leaguePoints);
+  const activeBodyType: BodyType =
+    gameMode === 'leveled' || gameMode === 'league' ? 'normal' : bodyType;
   const activeDifficulty: Difficulty =
     gameMode === 'leveled'
       ? unlockedLevel > 10 && leveledDifficulty === 'turbo'
         ? 'turbo'
         : 'classic'
-      : difficulty;
+      : gameMode === 'league'
+        ? 'classic'
+        : difficulty;
   const isLeveledTurboUnlocked = unlockedLevel > 10;
   const activeEquipped = gameMode === 'leveled' ? leveledEquipped : equipped;
   const activeNameColor = gameMode === 'leveled' ? leveledNameColor : equippedNameColor;
+  const leagueBiomeIdx =
+    gameMode === 'league'
+      ? getLeagueTierForPoints(seasonLeague.leaguePoints).order * 2
+      : null;
   const currentBiome = getBiomeTheme(
     score,
-    creatorActive ? creatorBiomeOverride : null,
-    gameMode === 'leveled' ? currentLevelConfig.biomeIndex : null
+    (creatorActive ? creatorBiomeOverride : null) ||
+      (gameMode === 'leveled' ? LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].biomeId || null : null),
+    gameMode === 'leveled' ? currentLevelConfig.biomeIndex : leagueBiomeIdx
   );
   const playerLvlProgress = getPlayerLevelProgress(playerXp);
   const bpLevelProgress = getBattlePassLevelProgress(battlePass.passXp);
@@ -7711,10 +8262,10 @@ export default function FlappyElephantGame() {
     isDailyArenaOpen ||
     isCraftGiftOpen ||
     isAuthModalOpen;
-  const isCustomizing = gameState === 'TITLE_MENU' && !isFullscreen && (isShopOpen || isSellOpen);
-  const showTopHeader = !isFullscreen && gameState === 'TITLE_MENU' && !isCustomizing;
-  const isLandscapeMenu = !isFullscreen && gameState === 'TITLE_MENU' && isLandscape;
-  const isPortraitFullBleedPlay = !isFullscreen && !isLandscape && gameState !== 'TITLE_MENU';
+  const isCustomizing = gameState === 'TITLE_MENU' && (isShopOpen || isSellOpen);
+  const showTopHeader = gameState === 'TITLE_MENU' && !isCustomizing;
+  const isLandscapeMenu = gameState === 'TITLE_MENU' && isLandscape;
+  const isPortraitFullBleedPlay = !isLandscape && gameState !== 'TITLE_MENU';
   const isFerahUi = uiTheme === 'ferah';
 
   return (
@@ -7788,8 +8339,20 @@ export default function FlappyElephantGame() {
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 text-[11px] sm:text-xs font-mono-num rounded-xl bg-white/[0.06] border border-white/10">
-              <span className={gameMode === 'leveled' ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
-                {gameMode === 'leveled' ? `Sv.${unlockedLevel}` : `R:${currentBest}`}
+              <span
+                className={
+                  gameMode === 'leveled'
+                    ? 'text-emerald-400 font-bold'
+                    : gameMode === 'league'
+                      ? 'text-sky-300 font-bold'
+                      : 'text-amber-400 font-bold'
+                }
+              >
+                {gameMode === 'leveled'
+                  ? `Sv.${unlockedLevel}`
+                  : gameMode === 'league'
+                    ? `${leagueProgress.tier.shortName} ${seasonLeague.leaguePoints}LP`
+                    : `R:${currentBest}`}
               </span>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span className="text-yellow-300 font-bold">{peanutBank}F</span>
@@ -7846,39 +8409,41 @@ export default function FlappyElephantGame() {
           className={
             isLandscapeMenu
               ? 'w-[44%] shrink-0 h-full flex flex-col border-r border-slate-800/80 bg-slate-950 overflow-hidden'
-              : gameState === 'TITLE_MENU' && !isFullscreen
+              : gameState === 'TITLE_MENU'
                 ? 'shrink-0 flex flex-col'
                 : 'flex-1 min-h-0 flex flex-col overflow-hidden'
           }
         >
           {/* Main Stage (Live Preview in TITLE_MENU / Customization, Full-Bleed Arena during Play/Pause/GameOver) */}
           <div
-            ref={stageContainerRef}
             className={
-              isTheaterFullscreen
-                ? 'fixed inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-2 select-none overflow-hidden'
-                : isNativeFullscreen
-                  ? 'w-full h-full bg-slate-950 flex flex-col items-center justify-center p-2 select-none overflow-hidden'
-                  : gameState === 'TITLE_MENU'
-                    ? isLandscape
-                      ? 'flex-1 min-h-0 w-full flex flex-col p-2 pb-1.5 select-none overflow-hidden'
-                      : isCustomizing
-                        ? 'h-[35dvh] shrink-0 px-2 pt-2 pb-1 flex flex-col select-none overflow-hidden'
-                        : isFerahUi
-                          ? 'shrink-0 px-3.5 pt-3 pb-1.5 select-none'
-                          : 'shrink-0 px-3 pt-2.5 pb-1 select-none'
-                    : 'flex-1 min-h-0 flex flex-col bg-slate-950 select-none touch-manipulation overflow-hidden'
+              gameState === 'TITLE_MENU'
+                ? isLandscape
+                  ? 'flex-1 min-h-0 w-full flex flex-col p-2 pb-1.5 select-none overflow-hidden'
+                  : isCustomizing
+                    ? 'h-[35dvh] shrink-0 px-2 pt-2 pb-1 flex flex-col select-none overflow-hidden'
+                    : isFerahUi
+                      ? 'shrink-0 px-3.5 pt-3 pb-1.5 select-none'
+                      : 'shrink-0 px-3 pt-2.5 pb-1 select-none'
+                : 'flex-1 min-h-0 flex flex-col bg-slate-950 select-none touch-manipulation overflow-hidden'
             }
           >
             <div
               ref={arenaWrapperRef}
               onPointerDown={() => {
                 if (gameStateRef.current === 'PLAYING') {
+                  isHoldingInputRef.current = true;
                   handleCanvasAction();
                 }
               }}
+              onPointerUp={() => {
+                isHoldingInputRef.current = false;
+              }}
+              onPointerCancel={() => {
+                isHoldingInputRef.current = false;
+              }}
               className={
-                isFullscreen || gameState !== 'TITLE_MENU' || isLandscape || isCustomizing
+                gameState !== 'TITLE_MENU' || isLandscape || isCustomizing
                   ? `relative flex-1 min-h-0 w-full h-full flex flex-col items-center justify-center bg-slate-950 overflow-hidden overscroll-contain ${
                       gameState === 'PLAYING' ? 'touch-none' : 'touch-manipulation'
                     }`
@@ -7887,7 +8452,7 @@ export default function FlappyElephantGame() {
             >
               <div
                 style={
-                  (isFullscreen || gameState !== 'TITLE_MENU' || isLandscape || isCustomizing) &&
+                  (gameState !== 'TITLE_MENU' || isLandscape || isCustomizing) &&
                   fittedStageSize
                     ? { width: `${fittedStageSize.width}px`, height: `${fittedStageSize.height}px` }
                     : undefined
@@ -7895,7 +8460,7 @@ export default function FlappyElephantGame() {
                 className={`relative shrink-0 overflow-hidden bg-slate-900 ${
                   isPortraitFullBleedPlay
                     ? 'rounded-none ring-0 shadow-none'
-                    : isFullscreen || gameState !== 'TITLE_MENU' || isLandscape || isCustomizing
+                    : gameState !== 'TITLE_MENU' || isLandscape || isCustomizing
                       ? fittedStageSize
                         ? 'rounded-3xl shadow-[0_18px_48px_-12px_rgba(0,0,0,0.75)] ring-1 ring-white/15'
                         : 'rounded-3xl w-full max-w-[min(100%,calc(100vh*860/540))] aspect-[860/540] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.75)] ring-1 ring-white/15'
@@ -7907,7 +8472,14 @@ export default function FlappyElephantGame() {
                   onPointerDown={(e) => {
                     if (gameStateRef.current !== 'PLAYING') return;
                     e.stopPropagation();
+                    isHoldingInputRef.current = true;
                     handleCanvasAction();
+                  }}
+                  onPointerUp={() => {
+                    isHoldingInputRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    isHoldingInputRef.current = false;
                   }}
                   className={`w-full h-full block cursor-pointer ${
                     gameState === 'PLAYING' ? 'touch-none' : 'touch-manipulation'
@@ -7915,7 +8487,7 @@ export default function FlappyElephantGame() {
                 />
 
                 {/* Preview Overlay Badges on TITLE_MENU */}
-                {gameState === 'TITLE_MENU' && !isFullscreen && (
+                {gameState === 'TITLE_MENU' && (
                   <>
                     <div className="pointer-events-none absolute top-2 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-white/10 text-[11px] font-bold text-slate-100">
                       <span
@@ -7927,7 +8499,11 @@ export default function FlappyElephantGame() {
                     {!isFerahUi && (
                       <>
                         <div className="pointer-events-none absolute bottom-2 left-2.5 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-slate-700/70 text-[11px] font-semibold text-slate-200">
-                          <span>{BODY_TYPE_CONFIGS[activeBodyType].label} Fil</span>
+                          <span>
+                            {gameMode === 'leveled'
+                              ? LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].label
+                              : `${BODY_TYPE_CONFIGS[activeBodyType].label} Fil`}
+                          </span>
                           {upgrades.shieldCount > 0 && (
                             <span className="text-sky-300 font-bold">· Kalkan {upgrades.shieldCount}</span>
                           )}
@@ -8034,6 +8610,17 @@ export default function FlappyElephantGame() {
                     </span>
                   </div>
                 )}
+                {dailyArenaMode === 'none' && gameMode === 'league' && (
+                  <div className="mb-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-950/85 border border-sky-400/55 text-[11px] font-extrabold text-sky-200 shadow">
+                    <Crown className="w-3 h-3 shrink-0" style={{ color: leagueProgress.tier.color }} />
+                    <span>
+                      {leagueProgress.divisionLabel} ·{' '}
+                      {score >= currentLeagueRules.winTargetScore
+                        ? 'ZAFER! +1.6x LP'
+                        : `Hedef: ${score}/${currentLeagueRules.winTargetScore}`}
+                    </span>
+                  </div>
+                )}
                 <div
                   className="font-mono-num text-4xl font-extrabold text-white tracking-tight"
                   style={{
@@ -8097,82 +8684,76 @@ export default function FlappyElephantGame() {
             )}
           </div>
 
-          {/* Top-right Stage Controls during Active Play / Fullscreen */}
-          {(gameState !== 'TITLE_MENU' || isFullscreen) && (
+          {/* Top-right Stage Controls during Active Play */}
+          {(gameState === 'PLAYING' || gameState === 'PAUSED') && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
               className="absolute top-2.5 right-2.5 z-40 flex items-center gap-1.5"
             >
-              {(gameState === 'PLAYING' || gameState === 'PAUSED') && (
-                <div className="pointer-events-none inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/85 border border-slate-700/80 text-[10px] font-bold text-slate-100">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: currentBiome.badgeColor }}
-                  />
-                  <span>{currentBiome.name}</span>
-                </div>
-              )}
-              {(gameState === 'PLAYING' || gameState === 'PAUSED') && (
-                <button
-                  type="button"
-                  onClick={togglePause}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-100 transition-colors cursor-pointer touch-manipulation"
-                  aria-label="Duraklat"
-                >
-                  {gameState === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-                </button>
-              )}
+              <div className="pointer-events-none inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/85 border border-slate-700/80 text-[10px] font-bold text-slate-100">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: currentBiome.badgeColor }}
+                />
+                <span>{currentBiome.name}</span>
+              </div>
               <button
                 type="button"
-                onClick={toggleFullscreen}
-                className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-lg border transition-colors cursor-pointer touch-manipulation ${
-                  isFullscreen
-                    ? 'px-2.5 bg-sky-400 hover:bg-sky-300 border-sky-300 text-slate-950 font-bold text-xs shadow-lg'
-                    : 'min-w-[40px] bg-slate-900/85 hover:bg-slate-800 border-slate-700/80 text-slate-100'
-                }`}
-                title={isFullscreen ? 'Tam ekrandan çık (F / ESC)' : 'Tam ekran (F)'}
-                aria-label={isFullscreen ? 'Tam ekrandan çık' : 'Tam ekran'}
+                onClick={togglePause}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-100 transition-colors cursor-pointer touch-manipulation"
+                aria-label="Duraklat"
               >
-                {isFullscreen ? <Minimize2 className="w-4 h-4 shrink-0" /> : <Maximize2 className="w-4 h-4 shrink-0" />}
-                {isFullscreen && <span>Çık</span>}
+                {gameState === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
               </button>
             </div>
           )}
 
           {/* Dynamic Weather Phase Pill below top-right controls during Gameplay */}
-          {(gameState === 'PLAYING' || gameState === 'PAUSED') && dynamicWeatherEnabled && (
-            <div className="pointer-events-none absolute top-14 right-2.5 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-white/15 text-[10px] font-bold text-slate-100 shadow">
-              {activeWeather === 'clear' ? (
-                <Sun className="w-3 h-3 text-sky-300 shrink-0" />
-              ) : activeWeather === 'sunset_glow' ? (
-                <CloudSun className="w-3 h-3 text-orange-300 shrink-0" />
-              ) : activeWeather === 'rain_storm' ? (
-                <CloudRain className="w-3 h-3 text-blue-300 shrink-0" />
-              ) : activeWeather === 'starry_night' ? (
-                <Moon className="w-3 h-3 text-emerald-300 shrink-0" />
-              ) : (
-                <Sparkles className="w-3 h-3 text-pink-300 shrink-0" />
-              )}
-              <span>{WEATHER_PHASE_CONFIGS[activeWeather].shortLabel}</span>
-              {activeWeather !== 'clear' && (
-                <span
-                  className="font-mono-num font-black"
-                  style={{ color: WEATHER_PHASE_CONFIGS[activeWeather].badgeColor }}
-                >
-                  · {WEATHER_PHASE_CONFIGS[activeWeather].bonusLabel}
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* Subtle non-blocking thumb hint inside lower extended earth area in Portrait Play */}
-          {isPortraitFullBleedPlay && gameState === 'PLAYING' && (
-            <div className="pointer-events-none absolute bottom-4 inset-x-0 z-20 flex justify-center px-4">
-              <div className="px-4 py-1.5 rounded-full bg-slate-950/50 border border-white/10 text-[11px] font-semibold text-slate-200/85">
-                Zıplamak için ekrana dokun
+          {(gameState === 'PLAYING' || gameState === 'PAUSED') &&
+            (dynamicWeatherEnabled ||
+              (gameMode === 'leveled' && dailyArenaMode === 'none' && leveledPlayStyle !== 'classic')) && (
+              <div className="pointer-events-none absolute top-14 right-2.5 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-white/15 text-[10px] font-bold text-slate-100 shadow">
+                {activeWeather === 'clear' ? (
+                  <Sun className="w-3 h-3 text-sky-300 shrink-0" />
+                ) : activeWeather === 'sunset_glow' ? (
+                  <CloudSun className="w-3 h-3 text-orange-300 shrink-0" />
+                ) : activeWeather === 'rain_storm' ? (
+                  <CloudRain className="w-3 h-3 text-blue-300 shrink-0" />
+                ) : activeWeather === 'starry_night' ? (
+                  <Moon className="w-3 h-3 text-emerald-300 shrink-0" />
+                ) : activeWeather === 'gale_thermals' ? (
+                  <Wind className="w-3 h-3 text-sky-300 shrink-0" />
+                ) : activeWeather === 'sky_lanterns' ? (
+                  <Flame className="w-3 h-3 text-pink-300 shrink-0" />
+                ) : (
+                  <Sparkles className="w-3 h-3 text-pink-300 shrink-0" />
+                )}
+                <span>{WEATHER_PHASE_CONFIGS[activeWeather].shortLabel}</span>
+                {activeWeather !== 'clear' && (
+                  <span
+                    className="font-mono-num font-black"
+                    style={{ color: WEATHER_PHASE_CONFIGS[activeWeather].badgeColor }}
+                  >
+                    · {WEATHER_PHASE_CONFIGS[activeWeather].bonusLabel}
+                  </span>
+                )}
               </div>
-            </div>
-          )}
+            )}
+
+          {/* Subtle non-blocking thumb / control hint during Active Play */}
+          {gameState === 'PLAYING' &&
+            (isPortraitFullBleedPlay ||
+              (gameMode === 'leveled' && dailyArenaMode === 'none' && leveledPlayStyle !== 'classic')) && (
+              <div className="pointer-events-none absolute bottom-3.5 inset-x-0 z-20 flex justify-center px-4">
+                <div className="px-3.5 py-1.5 rounded-full bg-slate-950/60 border border-white/10 text-[11px] font-semibold text-slate-100/90 shadow">
+                  {gameMode === 'leveled' && dailyArenaMode === 'none' && leveledPlayStyle === 'gravity_ears'
+                    ? 'Basılı Tut: Kulak Paraşütü (Süzül) · Bırak: Gülle Dalışı (Kristal Kır)'
+                    : gameMode === 'leveled' && dailyArenaMode === 'none' && leveledPlayStyle === 'trunk_swing'
+                      ? 'Basılı Tut: Halkaya Kancalan · Bırak: Fırla!'
+                      : 'Zıplamak için ekrana dokun'}
+                </div>
+              </div>
+            )}
 
           {/* PAUSED OVERLAY */}
           {gameState === 'PAUSED' && (
@@ -8231,15 +8812,31 @@ export default function FlappyElephantGame() {
               className="absolute inset-0 z-30 bg-slate-950/80 overflow-y-auto overscroll-contain touch-pan-y flex items-center justify-center p-3"
             >
               <div className="my-auto w-full max-w-sm bg-slate-900/95 border border-slate-700/80 rounded-2xl p-4 shadow-2xl text-center">
-                <div className="text-xs font-semibold tracking-wide text-rose-400">
+                <div
+                  className={`text-xs font-semibold tracking-wide ${
+                    dailyArenaMode === 'none' && gameMode === 'league'
+                      ? score >= currentLeagueRules.winTargetScore
+                        ? 'text-emerald-400'
+                        : 'text-indigo-300'
+                      : 'text-rose-400'
+                  }`}
+                >
                   {dailyArenaMode === 'time_attack'
                     ? '60s Zaman Yarışı'
                     : dailyArenaMode === 'daily_boss'
                       ? 'Günlük Boss Arenası'
-                      : 'Uçuş Bitti'}
+                      : gameMode === 'league'
+                        ? `${getLeagueTierForPoints(seasonLeague.leaguePoints).name} · Dereceli Lig Maçı`
+                        : 'Uçuş Bitti'}
                 </div>
                 <h2 className="mt-0.5 text-2xl font-extrabold text-white">
-                  {isNewRecord ? 'Yeni Rekor!' : 'İyi Deneme!'}
+                  {dailyArenaMode === 'none' && gameMode === 'league'
+                    ? score >= currentLeagueRules.winTargetScore
+                      ? 'Lig Zaferi!'
+                      : 'Hedefe Az Kaldı!'
+                    : isNewRecord
+                      ? 'Yeni Rekor!'
+                      : 'İyi Deneme!'}
                 </h2>
 
                 {medal && (
@@ -8308,16 +8905,28 @@ export default function FlappyElephantGame() {
                           ? 'Boss Zafer'
                           : gameMode === 'leveled'
                             ? 'En Yüksek'
-                            : 'En İyi'}
+                            : gameMode === 'league'
+                              ? 'Lig Hedefi'
+                              : 'En İyi'}
                     </div>
-                    <div className="mt-0.5 font-mono-num text-xl font-bold text-amber-400">
+                    <div
+                      className={`mt-0.5 font-mono-num text-xl font-bold ${
+                        dailyArenaMode === 'none' &&
+                        gameMode === 'league' &&
+                        score >= currentLeagueRules.winTargetScore
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                      }`}
+                    >
                       {dailyArenaMode === 'time_attack'
                         ? Math.max(dailyArena.bestTimeAttackScore, score)
                         : dailyArenaMode === 'daily_boss'
                           ? dailyArena.totalBossWins
                           : gameMode === 'leveled'
                             ? `Sv.${unlockedLevel}`
-                            : currentBest}
+                            : gameMode === 'league'
+                              ? `${currentLeagueRules.winTargetScore}+`
+                              : currentBest}
                     </div>
                   </div>
                   <div>
@@ -8368,33 +8977,56 @@ export default function FlappyElephantGame() {
                   </div>
                 )}
 
-                <div className="mt-3.5 flex flex-row gap-2">
+                {gameOverLockRemainingSec > 0 && (
+                  <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[11px] font-bold text-amber-300/90">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Yanlışlıkla çıkış engeli ({gameOverLockRemainingSec} sn)</span>
+                  </div>
+                )}
+
+                <div className={`${gameOverLockRemainingSec > 0 ? 'mt-2' : 'mt-3.5'} flex flex-row gap-2`}>
                   <button
                     type="button"
+                    disabled={gameOverLockRemainingSec > 0}
                     onClick={() => {
+                      if (performance.now() - gameOverTimestampRef.current < 2000) return;
                       if (dailyArenaMode === 'daily_boss' || dailyArenaMode === 'time_attack') {
                         startDailyArenaRun(dailyArenaMode);
                       } else {
                         startGame();
                       }
                     }}
-                    className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 font-display font-extrabold text-sm transition-all cursor-pointer touch-manipulation"
+                    className={`flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-display font-extrabold text-sm transition-all touch-manipulation ${
+                      gameOverLockRemainingSec > 0
+                        ? 'bg-amber-400/35 text-amber-200/70 cursor-not-allowed'
+                        : 'bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 cursor-pointer'
+                    }`}
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>Tekrar Oyna</span>
+                    <span>
+                      {gameOverLockRemainingSec > 0
+                        ? `Tekrar Oyna (${gameOverLockRemainingSec})`
+                        : 'Tekrar Oyna'}
+                    </span>
                   </button>
                   <button
                     type="button"
+                    disabled={gameOverLockRemainingSec > 0}
                     onClick={() => {
+                      if (performance.now() - gameOverTimestampRef.current < 2000) return;
                       dailyArenaModeRef.current = 'none';
                       setDailyArenaMode('none');
                       resetWorld();
                       gameStateRef.current = 'TITLE_MENU';
                       setGameState('TITLE_MENU');
                     }}
-                    className="min-h-[46px] py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition-colors cursor-pointer touch-manipulation"
+                    className={`min-h-[46px] py-3 px-4 rounded-xl font-semibold text-sm transition-colors touch-manipulation ${
+                      gameOverLockRemainingSec > 0
+                        ? 'bg-slate-800/50 text-slate-500 cursor-not-allowed'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer'
+                    }`}
                   >
-                    Menü
+                    {gameOverLockRemainingSec > 0 ? `Menü (${gameOverLockRemainingSec})` : 'Menü'}
                   </button>
                 </div>
               </div>
@@ -8726,15 +9358,15 @@ export default function FlappyElephantGame() {
     </div>
 
       {/* Scrollable Mobile Setup & Thumb-Zone Actions on TITLE_MENU (hidden while customizing so sheet fits unobscured) */}
-      {gameState === 'TITLE_MENU' && !isFullscreen && !isCustomizing && (
+      {gameState === 'TITLE_MENU' && !isCustomizing && (
         <div className={isLandscape ? 'flex-1 min-w-0 h-full flex flex-col overflow-hidden' : 'flex-1 min-h-0 flex flex-col overflow-hidden'}>
           {isFerahUi ? (
             /* FERAH ARAYÜZ: Clean, spacious & uncluttered layout while keeping all controls 1 tap away */
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pt-3 pb-3 flex flex-col justify-between gap-3">
               <div className="flex flex-col gap-2.5">
                 {/* Clean Mode Segmented Switcher */}
-                <div className="grid grid-cols-2 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
-                  {(['classic', 'leveled'] as GameMode[]).map((modeKey) => {
+                <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                  {(['classic', 'leveled', 'league'] as GameMode[]).map((modeKey) => {
                     const cfg = GAME_MODE_CONFIGS[modeKey];
                     const active = gameMode === modeKey;
                     return (
@@ -8742,18 +9374,20 @@ export default function FlappyElephantGame() {
                         key={modeKey}
                         type="button"
                         onClick={() => switchGameMode(modeKey)}
-                        className={`min-h-[40px] py-1.5 px-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation rounded-xl ${
+                        className={`min-h-[40px] py-1.5 px-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 touch-manipulation rounded-xl ${
                           active
                             ? modeKey === 'leveled'
                               ? 'bg-emerald-400 text-slate-950 shadow-sm'
-                              : 'bg-amber-400 text-slate-950 shadow-sm'
+                              : modeKey === 'league'
+                                ? 'bg-sky-400 text-slate-950 shadow-sm'
+                                : 'bg-amber-400 text-slate-950 shadow-sm'
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        <span>{cfg.label}</span>
+                        <span className="truncate">{cfg.label}</span>
                         {modeKey === 'leveled' && (
                           <span
-                            className={`text-[10px] font-mono-num font-extrabold px-1.5 py-0.5 rounded ${
+                            className={`text-[10px] font-mono-num font-extrabold px-1 py-0.5 rounded ${
                               active
                                 ? 'bg-emerald-950/20 text-emerald-950'
                                 : 'bg-emerald-500/20 text-emerald-300'
@@ -8762,10 +9396,47 @@ export default function FlappyElephantGame() {
                             Sv.{unlockedLevel}
                           </span>
                         )}
+                        {modeKey === 'league' && (
+                          <span
+                            className={`text-[10px] font-mono-num font-extrabold px-1 py-0.5 rounded ${
+                              active
+                                ? 'bg-sky-950/20 text-sky-950'
+                                : 'bg-sky-500/20 text-sky-300'
+                            }`}
+                          >
+                            {leagueProgress.tier.shortName}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Compact League Arena Info Strip when League Mode is active */}
+                {gameMode === 'league' && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-sky-500/12 border border-sky-400/40">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-sky-200 truncate">
+                        {leagueProgress.tier.name} ({leagueProgress.divisionLabel}) ·{' '}
+                        {seasonLeague.leaguePoints} LP
+                      </div>
+                      <div className="text-[10px] text-slate-300 truncate">
+                        Zafer Hedefi: {currentLeagueRules.winTargetScore} Skor (+{currentLeagueRules.peanutWinBonus}F · 1.6x LP)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void refreshServerSeason();
+                        setCompetitiveTab('league');
+                        setIsCompetitiveOpen(true);
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/50 text-sky-200 text-[11px] font-extrabold shrink-0 cursor-pointer"
+                    >
+                      Lig Ödülleri
+                    </button>
+                  </div>
+                )}
 
                 {/* Compact 1-Line Leveled Selector (with direct Map & Achievements buttons) */}
                 {gameMode === 'leveled' && (
@@ -8830,7 +9501,11 @@ export default function FlappyElephantGame() {
                     <span className="inline-flex items-center gap-2 min-w-0 truncate">
                       <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                       <span className="font-semibold text-slate-200 truncate">
-                        {BODY_TYPE_CONFIGS[activeBodyType].label} Fil · {DIFFICULTY_CONFIGS[activeDifficulty].label}
+                        {gameMode === 'league'
+                          ? `Dereceli Sabit · ${BODY_TYPE_CONFIGS.normal.label} Fil`
+                          : gameMode === 'leveled'
+                            ? `${LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].label} · ${DIFFICULTY_CONFIGS[activeDifficulty].label}`
+                            : `${BODY_TYPE_CONFIGS[activeBodyType].label} Fil · ${DIFFICULTY_CONFIGS[activeDifficulty].label}`}
                       </span>
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 shrink-0">
@@ -8845,39 +9520,80 @@ export default function FlappyElephantGame() {
 
                   {isFerahFlightOptsOpen && (
                     <div className="px-3 pb-3 pt-1 border-t border-white/[0.06] grid grid-cols-1 landscape:grid-cols-2 gap-2.5">
-                      <div>
-                        <div className="text-[10px] font-semibold text-slate-400 mb-1">Fil Yapısı</div>
-                        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
-                          {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
-                            const cfg = BODY_TYPE_CONFIGS[bt];
-                            const active = activeBodyType === bt;
-                            const lockedInLeveled = gameMode === 'leveled' && bt !== 'normal';
-                            return (
-                              <button
-                                key={bt}
-                                type="button"
-                                disabled={lockedInLeveled}
-                                onClick={() => setActiveBodyType(bt)}
-                                className={`min-h-[36px] py-1 px-2 text-xs font-semibold transition-all touch-manipulation rounded-lg ${
-                                  lockedInLeveled
-                                    ? 'text-slate-600 opacity-45 cursor-not-allowed'
-                                    : active
-                                      ? gameMode === 'leveled'
+                      {gameMode === 'leveled' ? (
+                        <div>
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 mb-1">
+                            <span>Seviyeli Oynanış Tarzı</span>
+                            <span className="text-emerald-300">
+                              {LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].subtitle}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
+                            {(['classic', 'gravity_ears', 'trunk_swing'] as LeveledPlayStyle[]).map(
+                              (styleKey) => {
+                                const cfg = LEVELED_PLAY_STYLE_CONFIGS[styleKey];
+                                const active = leveledPlayStyle === styleKey;
+                                return (
+                                  <button
+                                    key={styleKey}
+                                    type="button"
+                                    onClick={() => setLeveledPlayStyle(styleKey)}
+                                    className={`min-h-[36px] py-1 px-1.5 text-[11px] font-semibold transition-all touch-manipulation rounded-lg leading-tight ${
+                                      active
                                         ? 'bg-emerald-400 text-slate-950 cursor-pointer'
-                                        : 'bg-sky-400 text-slate-950 cursor-pointer'
-                                      : 'text-slate-300 hover:text-white cursor-pointer'
-                                }`}
-                              >
-                                {cfg.label}
-                              </button>
-                            );
-                          })}
+                                        : 'text-slate-300 hover:text-white cursor-pointer'
+                                    }`}
+                                  >
+                                    {cfg.label}
+                                  </button>
+                                );
+                              }
+                            )}
+                          </div>
+                          <div className="mt-1 text-[10px] text-slate-400 leading-snug">
+                            {LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].description}
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div>
+                          <div className="text-[10px] font-semibold text-slate-400 mb-1">Fil Yapısı</div>
+                          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
+                            {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
+                              const cfg = BODY_TYPE_CONFIGS[bt];
+                              const active = activeBodyType === bt;
+                              const lockedMode = gameMode === 'league' && bt !== 'normal';
+                              return (
+                                <button
+                                  key={bt}
+                                  type="button"
+                                  disabled={lockedMode}
+                                  onClick={() => setActiveBodyType(bt)}
+                                  className={`min-h-[36px] py-1 px-2 text-xs font-semibold transition-all touch-manipulation rounded-lg ${
+                                    lockedMode
+                                      ? 'text-slate-600 opacity-45 cursor-not-allowed'
+                                      : active
+                                        ? 'bg-sky-400 text-slate-950 cursor-pointer'
+                                        : 'text-slate-300 hover:text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {cfg.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       <div>
                         <div className="text-[10px] font-semibold text-slate-400 mb-1">Zorluk</div>
-                        {gameMode === 'leveled' ? (
+                        {gameMode === 'league' ? (
+                          <div className="min-h-[42px] px-3 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-between text-xs font-bold text-sky-200">
+                            <span>Dereceli ({leagueProgress.tier.shortName})</span>
+                            <span className="text-[10px] font-mono-num text-amber-300">
+                              {Math.round(currentLeagueRules.speedMultiplier * 100)}% Hız
+                            </span>
+                          </div>
+                        ) : gameMode === 'leveled' ? (
                           <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950/60 border border-white/10 rounded-xl">
                             {(['classic', 'turbo'] as const).map((diffKey) => {
                               const cfg = DIFFICULTY_CONFIGS[diffKey];
@@ -8953,11 +9669,19 @@ export default function FlappyElephantGame() {
                   className={`w-full min-h-[54px] py-3.5 px-6 rounded-2xl text-slate-950 font-display font-extrabold text-base transition-all cursor-pointer touch-manipulation inline-flex items-center justify-center gap-2 ${
                     gameMode === 'leveled'
                       ? 'bg-gradient-to-b from-emerald-300 to-emerald-400 hover:from-emerald-200 hover:to-emerald-300 border-b-4 border-emerald-600 active:translate-y-0.5 active:border-b-2 shadow-[0_12px_30px_-6px_rgba(16,185,129,0.45)]'
-                      : 'bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-b-4 border-amber-600 active:translate-y-0.5 active:border-b-2 shadow-[0_12px_30px_-6px_rgba(245,158,11,0.45)]'
+                      : gameMode === 'league'
+                        ? 'bg-gradient-to-b from-sky-300 to-indigo-400 hover:from-sky-200 hover:to-indigo-300 border-b-4 border-indigo-600 active:translate-y-0.5 active:border-b-2 shadow-[0_12px_30px_-6px_rgba(56,189,248,0.45)]'
+                        : 'bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-b-4 border-amber-600 active:translate-y-0.5 active:border-b-2 shadow-[0_12px_30px_-6px_rgba(245,158,11,0.45)]'
                   }`}
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
-                  <span>{gameMode === 'leveled' ? `Seviye ${selectedLevel}'e Başla` : 'Uçuşa Başla'}</span>
+                  <span>
+                    {gameMode === 'leveled'
+                      ? `Seviye ${selectedLevel}'e Başla`
+                      : gameMode === 'league'
+                        ? 'Lig Maçına Başla'
+                        : 'Uçuşa Başla'}
+                  </span>
                 </button>
 
                 {/* Clean 2-button Daily Login & Secret Vault bar */}
@@ -9195,8 +9919,8 @@ export default function FlappyElephantGame() {
                     {GAME_MODE_CONFIGS[gameMode].description}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
-                  {(['classic', 'leveled'] as GameMode[]).map((modeKey) => {
+                <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                  {(['classic', 'leveled', 'league'] as GameMode[]).map((modeKey) => {
                     const cfg = GAME_MODE_CONFIGS[modeKey];
                     const active = gameMode === modeKey;
                     return (
@@ -9204,18 +9928,20 @@ export default function FlappyElephantGame() {
                         key={modeKey}
                         type="button"
                         onClick={() => switchGameMode(modeKey)}
-                        className={`min-h-[40px] py-1.5 px-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation rounded-xl ${
+                        className={`min-h-[40px] py-1.5 px-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 touch-manipulation rounded-xl ${
                           active
                             ? modeKey === 'leveled'
                               ? 'bg-emerald-400 text-slate-950 shadow-md'
-                              : 'bg-amber-400 text-slate-950 shadow-md'
+                              : modeKey === 'league'
+                                ? 'bg-sky-400 text-slate-950 shadow-md'
+                                : 'bg-amber-400 text-slate-950 shadow-md'
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        <span>{cfg.label}</span>
+                        <span className="truncate">{cfg.label}</span>
                         {modeKey === 'leveled' && (
                           <span
-                            className={`text-[10px] font-mono-num font-extrabold px-1.5 py-0.5 rounded ${
+                            className={`text-[10px] font-mono-num font-extrabold px-1 py-0.5 rounded ${
                               active
                                 ? 'bg-emerald-950/20 text-emerald-950'
                                 : 'bg-emerald-500/20 text-emerald-300'
@@ -9224,11 +9950,46 @@ export default function FlappyElephantGame() {
                             Sv.{unlockedLevel}
                           </span>
                         )}
+                        {modeKey === 'league' && (
+                          <span
+                            className={`text-[10px] font-mono-num font-extrabold px-1 py-0.5 rounded ${
+                              active
+                                ? 'bg-sky-950/20 text-sky-950'
+                                : 'bg-sky-500/20 text-sky-300'
+                            }`}
+                          >
+                            {leagueProgress.tier.shortName}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
+
+              {gameMode === 'league' && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sky-500/12 border border-sky-400/40">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-sky-200 truncate">
+                      {leagueProgress.tier.name} · {leagueProgress.divisionLabel} ({seasonLeague.leaguePoints} LP)
+                    </div>
+                    <div className="text-[10px] text-slate-300 truncate">
+                      Hedef: {currentLeagueRules.winTargetScore} Skor (+{currentLeagueRules.peanutWinBonus}F) · Hareketli & Altın Lig Kapıları
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void refreshServerSeason();
+                      setCompetitiveTab('league');
+                      setIsCompetitiveOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/50 text-sky-200 text-[11px] font-extrabold shrink-0 cursor-pointer"
+                  >
+                    Lig Ödülleri
+                  </button>
+                </div>
+              )}
 
               {/* Chapter & Level Picker when Seviyeli mode is active */}
               {gameMode === 'leveled' && (
@@ -9315,58 +10076,104 @@ export default function FlappyElephantGame() {
                 </div>
               )}
 
-              {/* Body Type & Difficulty Row (2 columns in landscape for compact layout) */}
+              {/* Play Style / Body Type & Difficulty Row (2 columns in landscape for compact layout) */}
               <div className="grid grid-cols-1 landscape:grid-cols-2 gap-2">
-                <div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
-                    <span>
-                      Fil Yapısı{' '}
-                      <span className="text-[10px] text-slate-500">
-                        ({gameMode === 'leveled' ? 'Seviyelide Normal' : 'Klasik'})
+                {gameMode === 'leveled' ? (
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
+                      <span>
+                        Seviyeli Oynanış{' '}
+                        <span className="text-[10px] text-emerald-300 font-semibold">(Özel Mod)</span>
                       </span>
-                    </span>
-                    <span className="text-slate-200 font-medium">
-                      {BODY_TYPE_CONFIGS[activeBodyType].subtitle}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
-                    {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
-                      const cfg = BODY_TYPE_CONFIGS[bt];
-                      const active = activeBodyType === bt;
-                      const lockedInLeveled = gameMode === 'leveled' && bt !== 'normal';
-                      return (
-                        <button
-                          key={bt}
-                          type="button"
-                          disabled={lockedInLeveled}
-                          onClick={() => setActiveBodyType(bt)}
-                          className={`min-h-[40px] py-1.5 px-2 text-xs font-semibold transition-all touch-manipulation rounded-xl ${
-                            lockedInLeveled
-                              ? 'text-slate-600 opacity-45 cursor-not-allowed'
-                              : active
-                                ? gameMode === 'leveled'
+                      <span className="text-slate-200 font-medium">
+                        {LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].subtitle}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                      {(['classic', 'gravity_ears', 'trunk_swing'] as LeveledPlayStyle[]).map(
+                        (styleKey) => {
+                          const cfg = LEVELED_PLAY_STYLE_CONFIGS[styleKey];
+                          const active = leveledPlayStyle === styleKey;
+                          return (
+                            <button
+                              key={styleKey}
+                              type="button"
+                              onClick={() => setLeveledPlayStyle(styleKey)}
+                              className={`min-h-[40px] py-1.5 px-1.5 text-[11px] font-semibold transition-all touch-manipulation rounded-xl leading-tight ${
+                                active
                                   ? 'bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
-                                  : 'bg-sky-400 text-slate-950 shadow-sm cursor-pointer'
-                                : 'text-slate-300 hover:text-white cursor-pointer'
-                          }`}
-                        >
-                          {cfg.label}
-                        </button>
-                      );
-                    })}
+                                  : 'text-slate-300 hover:text-white cursor-pointer'
+                              }`}
+                            >
+                              {cfg.label}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                    <div className="mt-1 px-0.5 text-[10px] text-slate-400 leading-snug">
+                      {LEVELED_PLAY_STYLE_CONFIGS[leveledPlayStyle].description}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
+                      <span>
+                        Fil Yapısı{' '}
+                        <span className="text-[10px] text-slate-500">
+                          ({gameMode === 'league' ? 'Ligde Normal' : 'Klasik'})
+                        </span>
+                      </span>
+                      <span className="text-slate-200 font-medium">
+                        {BODY_TYPE_CONFIGS[activeBodyType].subtitle}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
+                      {(['slim', 'normal', 'chubby'] as BodyType[]).map((bt) => {
+                        const cfg = BODY_TYPE_CONFIGS[bt];
+                        const active = activeBodyType === bt;
+                        const lockedMode = gameMode === 'league' && bt !== 'normal';
+                        return (
+                          <button
+                            key={bt}
+                            type="button"
+                            disabled={lockedMode}
+                            onClick={() => setActiveBodyType(bt)}
+                            className={`min-h-[40px] py-1.5 px-2 text-xs font-semibold transition-all touch-manipulation rounded-xl ${
+                              lockedMode
+                                ? 'text-slate-600 opacity-45 cursor-not-allowed'
+                                : active
+                                  ? 'bg-sky-400 text-slate-950 shadow-sm cursor-pointer'
+                                  : 'text-slate-300 hover:text-white cursor-pointer'
+                            }`}
+                          >
+                            {cfg.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-0.5">
                     <span>Zorluk</span>
                     <span className="text-slate-200 font-medium">
-                      {gameMode === 'leveled' && !isLeveledTurboUnlocked
-                        ? '10. Sv sonrası Turbo'
-                        : DIFFICULTY_CONFIGS[activeDifficulty].description}
+                      {gameMode === 'league'
+                        ? `${leagueProgress.tier.shortName} Kuralları`
+                        : gameMode === 'leveled' && !isLeveledTurboUnlocked
+                          ? '10. Sv sonrası Turbo'
+                          : DIFFICULTY_CONFIGS[activeDifficulty].description}
                     </span>
                   </div>
-                  {gameMode === 'leveled' ? (
+                  {gameMode === 'league' ? (
+                    <div className="min-h-[48px] px-3 py-1.5 rounded-2xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-between text-xs font-bold text-sky-200">
+                      <span>Dereceli ({leagueProgress.tier.shortName})</span>
+                      <span className="text-[11px] font-mono-num text-amber-300">
+                        {Math.round(currentLeagueRules.speedMultiplier * 100)}% Hız · {currentLeagueRules.winTargetScore}+ Kazan
+                      </span>
+                    </div>
+                  ) : gameMode === 'leveled' ? (
                     <div className="grid grid-cols-2 gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-2xl">
                       {(['classic', 'turbo'] as const).map((diffKey) => {
                         const cfg = DIFFICULTY_CONFIGS[diffKey];
@@ -9455,11 +10262,19 @@ export default function FlappyElephantGame() {
                 className={`w-full min-h-[50px] py-3 px-6 rounded-2xl text-slate-950 font-display font-extrabold text-base transition-all cursor-pointer touch-manipulation inline-flex items-center justify-center gap-2 ${
                   gameMode === 'leveled'
                     ? 'bg-gradient-to-b from-emerald-300 to-emerald-400 hover:from-emerald-200 hover:to-emerald-300 border-b-4 border-emerald-600 active:translate-y-0.5 active:border-b-2 shadow-[0_10px_28px_-6px_rgba(16,185,129,0.45)]'
-                    : 'bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-b-4 border-amber-600 active:translate-y-0.5 active:border-b-2 shadow-[0_10px_28px_-6px_rgba(245,158,11,0.45)]'
+                    : gameMode === 'league'
+                      ? 'bg-gradient-to-b from-sky-300 to-indigo-400 hover:from-sky-200 hover:to-indigo-300 border-b-4 border-indigo-600 active:translate-y-0.5 active:border-b-2 shadow-[0_10px_28px_-6px_rgba(56,189,248,0.45)]'
+                      : 'bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-b-4 border-amber-600 active:translate-y-0.5 active:border-b-2 shadow-[0_10px_28px_-6px_rgba(245,158,11,0.45)]'
                 }`}
               >
                 <Play className="w-4 h-4 fill-current shrink-0" />
-                <span>{gameMode === 'leveled' ? `Seviye ${selectedLevel}'e Başla` : 'Uçuşa Başla'}</span>
+                <span>
+                  {gameMode === 'leveled'
+                    ? `Seviye ${selectedLevel}'e Başla`
+                    : gameMode === 'league'
+                      ? 'Lig Maçına Başla'
+                      : 'Uçuşa Başla'}
+                </span>
               </button>
 
               {/* Battle Pass Season Strip */}
@@ -9929,6 +10744,7 @@ export default function FlappyElephantGame() {
           setRareExplosionItem(item);
         }}
         graphicsQuality={graphicsQuality}
+        isCreator={creatorActive}
       />
 
       <CosmeticSellModal
@@ -9979,6 +10795,13 @@ export default function FlappyElephantGame() {
         onInstallPwa={handleInstallPwa}
         dynamicWeatherEnabled={dynamicWeatherEnabled}
         onChangeDynamicWeather={setDynamicWeatherEnabled}
+      />
+
+      <GameIntroOverlay
+        isOpen={isIntroOpen}
+        bodyType={activeBodyType}
+        equipped={activeEquipped}
+        onFinish={() => setIsIntroOpen(false)}
       />
 
       <GuestNameModal
@@ -10157,6 +10980,7 @@ export default function FlappyElephantGame() {
           onGrantAllItems={grantCreatorEverything}
           onUnlockEverythingAllInOne={unlockEverythingAllInOne}
           onGrantSecretTuxedo={grantSecretTuxedo}
+          onGrantCreatorTonySuit={grantCreatorTonySuit}
           onGrantSpecialCollection={grantSpecialCollection}
           onGrantBlackCollection={grantBlackCollection}
           onTestGuestPrompt={() => {
@@ -10517,6 +11341,11 @@ export default function FlappyElephantGame() {
         unlockedIds={unlockedIds}
         unlockedProfileIds={unlockedProfileIds}
         unlockedNameColors={unlockedNameColors}
+        onPlayLeagueMode={() => {
+          setIsCompetitiveOpen(false);
+          switchGameMode('league');
+          startGame();
+        }}
       />
 
       <SecretVaultModal
@@ -10647,6 +11476,13 @@ export default function FlappyElephantGame() {
         onSendGift={handleSendPlayerGift}
         onClaimGift={handleClaimPlayerGift}
         onDeleteClaimedGift={handleDeleteClaimedGift}
+      />
+
+      <ProgressionCelebrationOverlay
+        item={celebrationQueue[0] || null}
+        remainingCount={celebrationQueue.length}
+        variant={gameState === 'PLAYING' ? 'toast' : 'modal'}
+        onDismiss={dismissCurrentCelebration}
       />
     </div>
   );

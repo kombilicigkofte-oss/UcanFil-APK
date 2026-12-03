@@ -15,6 +15,7 @@ interface CreatorPanelModalProps {
   onGrantAllItems: () => void;
   onUnlockEverythingAllInOne?: () => void;
   onGrantSecretTuxedo: () => void;
+  onGrantCreatorTonySuit?: () => void;
   onGrantSpecialCollection?: () => void;
   onGrantBlackCollection?: () => void;
   onTestGuestPrompt?: () => void;
@@ -83,6 +84,7 @@ export default function CreatorPanelModal({
   onGrantAllItems,
   onUnlockEverythingAllInOne,
   onGrantSecretTuxedo,
+  onGrantCreatorTonySuit,
   onGrantSpecialCollection,
   onGrantBlackCollection,
   onTestGuestPrompt,
@@ -570,6 +572,27 @@ export default function CreatorPanelModal({
                     <div className="text-sm font-bold text-rose-200">+10 Kırmızı Mitik Kasa</div>
                     <div className="text-xs text-rose-100/80">
                       15 yeni Kırmızı Kasa Özel eşyasını düşüren Mitik Kasa
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {onGrantCreatorTonySuit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGrantCreatorTonySuit();
+                    setStatusNote('Tony Montana Beyaz Takım (Yapımcı Özel) açıldı ve filine giydirildi!');
+                  }}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-white/20 via-rose-700/35 to-amber-500/30 hover:from-white/30 hover:to-amber-500/40 border-2 border-amber-300 text-left transition-colors cursor-pointer flex items-center gap-3 shadow-lg"
+                >
+                  <Crown className="w-5 h-5 text-amber-300 shrink-0" />
+                  <div>
+                    <div className="text-sm font-black text-white">
+                      Tony Montana Beyaz Takım (Sadece Sen!)
+                    </div>
+                    <div className="text-xs text-rose-100/90">
+                      Kızıl ipek gömlek, 24K altın zincir &amp; kırmızı güllü efsanevi beyaz takım
                     </div>
                   </div>
                 </button>

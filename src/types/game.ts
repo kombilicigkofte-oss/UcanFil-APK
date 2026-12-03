@@ -1,6 +1,6 @@
 export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'LEVEL_COMPLETE';
 
-export type GameMode = 'classic' | 'leveled';
+export type GameMode = 'classic' | 'leveled' | 'league';
 
 export interface GameModeConfig {
   id: GameMode;
@@ -18,6 +18,47 @@ export const GAME_MODE_CONFIGS: Record<GameMode, GameModeConfig> = {
     id: 'leveled',
     label: 'Seviyeli',
     description: 'Bölümleri geç, ödül ve sıralama kas',
+  },
+  league: {
+    id: 'league',
+    label: 'Lig Modu',
+    description: 'Dereceli arena! Lig kademene göre zorlaşır · 1.6x LP & Zafer Fıstığı',
+  },
+};
+
+export type LeveledPlayStyle = 'classic' | 'gravity_ears' | 'trunk_swing';
+
+export interface LeveledPlayStyleConfig {
+  id: LeveledPlayStyle;
+  label: string;
+  subtitle: string;
+  description: string;
+  biomeId?: string;
+  weatherId?: DynamicWeatherType;
+}
+
+export const LEVELED_PLAY_STYLE_CONFIGS: Record<LeveledPlayStyle, LeveledPlayStyleConfig> = {
+  classic: {
+    id: 'classic',
+    label: 'Klasik',
+    subtitle: 'Orijinal zıplama',
+    description: 'Alıştığın klasik zıplama, borular ve bölüm adaları (Orijinal Seviyeli Mod).',
+  },
+  gravity_ears: {
+    id: 'gravity_ears',
+    label: 'Paraşüt & Gülle',
+    subtitle: 'Kulak Aç · Gülle Dalışı',
+    description: 'Basılı tut: kulak paraşütünü açıp termal rüzgarda süzül · Bırak: gülle gibi dalıp kristal duvarları kır!',
+    biomeId: 'wind_canyon_thermals',
+    weatherId: 'gale_thermals',
+  },
+  trunk_swing: {
+    id: 'trunk_swing',
+    label: 'Hortum Sarkaçı',
+    subtitle: 'Tutun & Savrul',
+    description: 'Basılı tut: hortumunla gök halkasına kancalanıp sallan · Bırak: fırlayarak fırtına bulutlarından sıyrıl!',
+    biomeId: 'cloud_canopy_lanterns',
+    weatherId: 'sky_lanterns',
   },
 };
 
@@ -52,6 +93,7 @@ export interface CosmeticItem {
   redCrateOnly?: boolean;
   leagueOnly?: boolean;
   trophyRoadOnly?: boolean;
+  creatorOnly?: boolean;
 }
 
 export interface EquippedCosmetics {
@@ -509,6 +551,7 @@ export interface PipePair {
   moveAmp?: number;
   moveSpeed?: number;
   movePhase?: number;
+  isRankedGold?: boolean;
 }
 
 export type BossKind = 'none' | 'miniboss' | 'boss';
@@ -642,12 +685,58 @@ export interface EntryEffectState {
   driftSpeed?: number;
 }
 
+export interface ThermalBarrierGate {
+  id: number;
+  x: number;
+  width: number;
+  gateKind: 'thermal_updraft' | 'crystal_wall';
+  gapTop: number;
+  gapHeight: number;
+  crystalBroken: boolean;
+  passed: boolean;
+  baseGapTop?: number;
+  moveAmp?: number;
+  moveSpeed?: number;
+  movePhase?: number;
+}
+
+export interface SkyAnchorRing {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  bobPhase: number;
+  swung: boolean;
+}
+
+export interface StormCloudHazard {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  bobPhase: number;
+  driftAmp: number;
+}
+
+export interface LeveledPlayVisualState {
+  style: LeveledPlayStyle;
+  parachuteOpen?: boolean;
+  cannonballActive?: boolean;
+  swingAnchor?: { x: number; y: number } | null;
+  nearestAnchor?: { x: number; y: number } | null;
+  thermalBarriers?: ThermalBarrierGate[];
+  swingRings?: SkyAnchorRing[];
+  stormClouds?: StormCloudHazard[];
+}
+
 export type DynamicWeatherType =
   | 'clear'
   | 'sunset_glow'
   | 'rain_storm'
   | 'starry_night'
-  | 'meteor_shower';
+  | 'meteor_shower'
+  | 'gale_thermals'
+  | 'sky_lanterns';
 
 export type DailyArenaMode = 'none' | 'daily_boss' | 'time_attack';
 

@@ -99,7 +99,8 @@ export default function LeaderboardModal({
   onSignIn,
   onSignOut,
 }: LeaderboardModalProps) {
-  const [modeTab, setModeTab] = useState<GameMode | 'friends'>(initialModeTab);
+  const normalizedInitialTab = initialModeTab === 'league' ? 'classic' : initialModeTab;
+  const [modeTab, setModeTab] = useState<'classic' | 'leveled' | 'friends'>(normalizedInitialTab);
   const [diffFilter, setDiffFilter] = useState<'all' | Difficulty>('all');
   const [nameInput, setNameInput] = useState<string>(customDisplayName);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -110,7 +111,7 @@ export default function LeaderboardModal({
 
   useEffect(() => {
     if (isOpen) {
-      setModeTab(initialModeTab);
+      setModeTab(initialModeTab === 'league' ? 'classic' : initialModeTab);
     }
   }, [initialModeTab, isOpen]);
 

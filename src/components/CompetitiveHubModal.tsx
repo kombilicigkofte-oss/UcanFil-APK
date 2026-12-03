@@ -13,6 +13,7 @@ import {
   Lock,
   Medal,
   Package,
+  Play,
   Rocket,
   Shield,
   Sparkles,
@@ -85,6 +86,7 @@ interface CompetitiveHubModalProps {
   unlockedIds?: string[];
   unlockedProfileIds?: string[];
   unlockedNameColors?: string[];
+  onPlayLeagueMode?: () => void;
 }
 
 const RARITY_BORDER: Record<Rarity, string> = {
@@ -328,6 +330,7 @@ export default function CompetitiveHubModal({
   unlockedIds = [],
   unlockedProfileIds = [],
   unlockedNameColors = [],
+  onPlayLeagueMode,
 }: CompetitiveHubModalProps) {
   const [activeTab, setActiveTab] = useState<CompetitiveHubTab>(initialTab);
   const [trophyEra, setTrophyEra] = useState<number>(0);
@@ -631,15 +634,27 @@ export default function CompetitiveHubModal({
                     </div>
                   </div>
 
-                  {claimableLeagueTiers.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={onClaimAllLeagueTiers}
-                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow whitespace-nowrap shrink-0"
-                    >
-                      Tüm Lig Ödüllerini Al ({claimableLeagueTiers.length})
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onPlayLeagueMode && (
+                      <button
+                        type="button"
+                        onClick={onPlayLeagueMode}
+                        className="px-3.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-black cursor-pointer shadow inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Lig Modunda Oyna</span>
+                      </button>
+                    )}
+                    {claimableLeagueTiers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onClaimAllLeagueTiers}
+                        className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow whitespace-nowrap shrink-0"
+                      >
+                        Tüm Lig Ödüllerini Al ({claimableLeagueTiers.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Progress bar to next tier */}

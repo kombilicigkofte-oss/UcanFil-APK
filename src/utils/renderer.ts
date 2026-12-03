@@ -15,10 +15,14 @@ import {
   FinishGate,
   FloatingText,
   GROUND_HEIGHT,
+  LeveledPlayVisualState,
   Particle,
   PeanutBonus,
   PipePair,
   PlayerBolt,
+  SkyAnchorRing,
+  StormCloudHazard,
+  ThermalBarrierGate,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../types/game';
@@ -55,6 +59,7 @@ interface RenderSceneParams {
   mobilePerf?: boolean;
   entryEffect?: EntryEffectState | null;
   weatherPhase?: DynamicWeatherType;
+  leveledPlayVisuals?: LeveledPlayVisualState | null;
 }
 
 function adjustHex(hex: string, amount: number): string {
@@ -1414,7 +1419,79 @@ export const BIOME_THEMES: BiomeTheme[] = [
     earthBottom: '#020617',
     pebbleColor: 'rgba(253, 224, 71, 0.30)',
   },
+  // Special Biome for Seviyeli: Paraşüt & Gülle
+  {
+    id: 'wind_canyon_thermals',
+    name: 'Rüzgarlı Gök Kanyonu',
+    badgeColor: '#38BDF8',
+    skyTop: '#0C4A6E',
+    skyMid: '#0EA5E9',
+    skyBottom: '#FDE68A',
+    celestialStyle: 'sun',
+    sunColor: '#FEF9C3',
+    sunGlow: 'rgba(56, 189, 248, 0.42)',
+    cloudTint: '254, 249, 195',
+    cloudOpacityMult: 0.92,
+    hillFar: '#B45309',
+    hillNear: '#92400E',
+    sceneryStyle: 'crystal',
+    sceneryPrimary: '#78350F',
+    sceneryAccent: '#38BDF8',
+    ambientStyle: 'dust',
+    isNight: false,
+    hasAurora: false,
+    auroraColors: ['#38BDF8', '#FACC15'],
+    pipeDark: '#78350F',
+    pipeMid: '#D97706',
+    pipeLight: '#FBBF24',
+    pipeCapHighlight: '#FEF3C7',
+    pipeTrim: '#38BDF8',
+    groundTop: '#F59E0B',
+    groundStripe: '#B45309',
+    groundStripeStyle: 'cracks',
+    earthTop: '#92400E',
+    earthMid: '#78350F',
+    earthBottom: '#451A03',
+    pebbleColor: 'rgba(254, 240, 138, 0.25)',
+  },
+  // Special Biome for Seviyeli: Hortum Sarkaçı
+  {
+    id: 'cloud_canopy_lanterns',
+    name: 'Fenerli Bulut Tepesi',
+    badgeColor: '#F472B6',
+    skyTop: '#1E1B4B',
+    skyMid: '#4338CA',
+    skyBottom: '#FB7185',
+    celestialStyle: 'crescent',
+    sunColor: '#FFF1F2',
+    sunGlow: 'rgba(251, 113, 133, 0.44)',
+    cloudTint: '254, 205, 211',
+    cloudOpacityMult: 0.95,
+    hillFar: '#312E81',
+    hillNear: '#1E1B4B',
+    sceneryStyle: 'sakura',
+    sceneryPrimary: '#0F172A',
+    sceneryAccent: '#FBBF24',
+    ambientStyle: 'sakura',
+    isNight: true,
+    hasAurora: true,
+    auroraColors: ['#F472B6', '#FACC15'],
+    pipeDark: '#312E81',
+    pipeMid: '#6366F1',
+    pipeLight: '#A5B4FC',
+    pipeCapHighlight: '#FDE68A',
+    pipeTrim: '#F472B6',
+    groundTop: '#818CF8',
+    groundStripe: '#4338CA',
+    groundStripeStyle: 'crystal',
+    earthTop: '#312E81',
+    earthMid: '#1E1B4B',
+    earthBottom: '#090920',
+    pebbleColor: 'rgba(251, 191, 36, 0.26)',
+  },
 ];
+
+const CORE_BIOME_COUNT = BIOME_THEMES.length - 2;
 
 export function getBiomeTheme(
   score: number,
@@ -1426,11 +1503,11 @@ export function getBiomeTheme(
     if (found) return found;
   }
   if (typeof biomeIndexOverride === 'number' && !Number.isNaN(biomeIndexOverride)) {
-    const idx = ((Math.floor(biomeIndexOverride) % BIOME_THEMES.length) + BIOME_THEMES.length) % BIOME_THEMES.length;
+    const idx = ((Math.floor(biomeIndexOverride) % CORE_BIOME_COUNT) + CORE_BIOME_COUNT) % CORE_BIOME_COUNT;
     return BIOME_THEMES[idx];
   }
-  // Klasik modda her 6 puanda bir yeni biyom acilir (0..29 -> 30 biyom)
-  const index = Math.min(BIOME_THEMES.length - 1, Math.max(0, Math.floor(score / 6)));
+  // Arka plan sürekli değişmesin: her 50 puanda bir sakin şekilde yeni biyoma geçer
+  const index = Math.min(CORE_BIOME_COUNT - 1, Math.max(0, Math.floor(score / 50)));
   return BIOME_THEMES[index];
 }
 
@@ -1461,6 +1538,7 @@ export function renderGameScene({
   mobilePerf = false,
   entryEffect = null,
   weatherPhase = 'clear',
+  leveledPlayVisuals = null,
 }: RenderSceneParams) {
   const biome = getBiomeTheme(
     biomeScoreOverride !== undefined ? biomeScoreOverride : score,
@@ -1574,7 +1652,7 @@ export function renderGameScene({
     drawDynamicWeatherBackdrop(ctx, weatherPhase, playableHeight, time, mobilePerf);
   }
 
-  // 6. Pipes (strictly clipped to sky playable area so they never bleed into ground)
+  // 6. Pipes / Mode-Specific Obstacles & Sky Rings
   if (pipes.length > 0) {
     ctx.save();
     ctx.beginPath();
@@ -1584,6 +1662,38 @@ export function renderGameScene({
       drawPipePair(ctx, pipe, playableHeight, biome, mobilePerf);
     }
     ctx.restore();
+  }
+  if (leveledPlayVisuals?.thermalBarriers && leveledPlayVisuals.thermalBarriers.length > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, WORLD_WIDTH, playableHeight);
+    ctx.clip();
+    for (const gate of leveledPlayVisuals.thermalBarriers) {
+      drawThermalBarrierGate(ctx, gate, playableHeight, biome, time, mobilePerf);
+    }
+    ctx.restore();
+  }
+  if (leveledPlayVisuals?.stormClouds && leveledPlayVisuals.stormClouds.length > 0) {
+    for (const cloudHazard of leveledPlayVisuals.stormClouds) {
+      drawStormCloudHazard(ctx, cloudHazard, time, mobilePerf);
+    }
+  }
+  if (leveledPlayVisuals?.swingRings && leveledPlayVisuals.swingRings.length > 0) {
+    for (const ring of leveledPlayVisuals.swingRings) {
+      const isTargeted =
+        Boolean(leveledPlayVisuals.nearestAnchor) &&
+        Math.hypot(
+          ring.x - leveledPlayVisuals.nearestAnchor!.x,
+          ring.y - leveledPlayVisuals.nearestAnchor!.y
+        ) < 4;
+      const isLatched =
+        Boolean(leveledPlayVisuals.swingAnchor) &&
+        Math.hypot(
+          ring.x - leveledPlayVisuals.swingAnchor!.x,
+          ring.y - leveledPlayVisuals.swingAnchor!.y
+        ) < 4;
+      drawSkyAnchorRing(ctx, ring, isTargeted, isLatched, time);
+    }
   }
 
   // 7. Peanuts
@@ -1850,6 +1960,20 @@ export function renderGameScene({
       1.0
     );
   }
+  if (leveledPlayVisuals?.swingAnchor) {
+    drawElephantTrunkGrappleLine(
+      ctx,
+      elephant,
+      bodyType,
+      leveledPlayVisuals.swingAnchor,
+      time
+    );
+  }
+  if (leveledPlayVisuals?.parachuteOpen) {
+    drawParachuteEarsAura(ctx, elephant, bodyType, time);
+  } else if (leveledPlayVisuals?.cannonballActive) {
+    drawCannonballAura(ctx, elephant, bodyType, time);
+  }
   drawElephant(ctx, elephant, bodyType, equipped, hasShield, time, mobilePerf);
   ctx.restore();
 
@@ -1987,6 +2111,55 @@ function drawDynamicWeatherBackdrop(
       ctx.arc(mx, my, mobilePerf ? 2.5 : 3.4, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (weather === 'gale_thermals') {
+    const grad = ctx.createLinearGradient(0, 0, 0, playableHeight);
+    grad.addColorStop(0, 'rgba(14, 165, 233, 0.16)');
+    grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.10)');
+    grad.addColorStop(1, 'rgba(251, 191, 36, 0.18)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+
+    const ribbonCount = mobilePerf ? 5 : 9;
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < ribbonCount; i++) {
+      const rx = ((i * 127 + time * 195) % (WORLD_WIDTH + 180)) - 90;
+      const baseY = 55 + (i % 5) * 72;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(224, 242, 254, 0.34)' : 'rgba(254, 240, 138, 0.28)';
+      ctx.beginPath();
+      for (let s = 0; s <= 6; s++) {
+        const px = rx - s * 22;
+        const py = baseY + Math.sin(time * 4.5 + i + s * 0.7) * 10 - s * 3;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  } else if (weather === 'sky_lanterns') {
+    const grad = ctx.createLinearGradient(0, 0, 0, playableHeight);
+    grad.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
+    grad.addColorStop(0.65, 'rgba(67, 56, 202, 0.22)');
+    grad.addColorStop(1, 'rgba(244, 114, 182, 0.20)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, playableHeight);
+
+    const lanternCount = mobilePerf ? 8 : 15;
+    for (let i = 0; i < lanternCount; i++) {
+      const lx = ((i * 113 + Math.sin(time * 0.9 + i) * 26 + time * 18) % (WORLD_WIDTH + 40)) - 20;
+      const ly = playableHeight - ((time * (18 + (i % 4) * 5) + i * 67) % (playableHeight + 40));
+      const scale = 0.7 + (i % 3) * 0.28;
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 14 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 2 === 0 ? '#FB923C' : '#F472B6';
+      ctx.beginPath();
+      ctx.roundRect(lx - 5 * scale, ly - 7 * scale, 10 * scale, 13 * scale, 3);
+      ctx.fill();
+      ctx.fillStyle = '#FEF9C3';
+      ctx.beginPath();
+      ctx.arc(lx, ly + 2 * scale, 2.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -2044,7 +2217,343 @@ function drawDynamicWeatherForeground(
       ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (weather === 'gale_thermals') {
+    const feathers = mobilePerf ? 10 : 18;
+    for (let i = 0; i < feathers; i++) {
+      const fx = WORLD_WIDTH - ((i * 89 + time * 210) % (WORLD_WIDTH + 50));
+      const fy = ((i * 57 - time * 85 + playableHeight * 4) % (playableHeight - 20)) + 10;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(-0.4 + Math.sin(time * 5 + i) * 0.35);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(224, 242, 254, 0.7)' : 'rgba(253, 224, 71, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.5, 2.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (weather === 'sky_lanterns') {
+    const sparks = mobilePerf ? 10 : 20;
+    for (let i = 0; i < sparks; i++) {
+      const sx = (i * 97 + time * 24) % WORLD_WIDTH;
+      const sy = playableHeight - ((time * 36 + i * 47) % playableHeight);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.6)' : 'rgba(244, 114, 182, 0.55)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
+  ctx.restore();
+}
+
+function drawThermalBarrierGate(
+  ctx: CanvasRenderingContext2D,
+  gate: ThermalBarrierGate,
+  playableHeight: number,
+  biome: BiomeTheme,
+  time: number,
+  mobilePerf: boolean
+) {
+  ctx.save();
+  const px = gate.x;
+  const pw = gate.width;
+  const gapTop = Math.max(36, Math.min(playableHeight - gate.gapHeight - 36, gate.gapTop));
+  const gapBot = gapTop + gate.gapHeight;
+
+  // Rock canyon barriers above & below gap
+  const drawCanyonPillar = (yStart: number, height: number, isTop: boolean) => {
+    if (height <= 0) return;
+    const grad = ctx.createLinearGradient(px, 0, px + pw, 0);
+    grad.addColorStop(0, biome.pipeDark);
+    grad.addColorStop(0.35, biome.pipeLight);
+    grad.addColorStop(0.85, biome.pipeMid);
+    grad.addColorStop(1, biome.pipeDark);
+    ctx.fillStyle = grad;
+    ctx.fillRect(px, yStart, pw, height);
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px, yStart, pw, height);
+    // Sandstone ridge trim at opening edge
+    const edgeY = isTop ? yStart + height - 10 : yStart;
+    ctx.fillStyle = '#FEF3C7';
+    ctx.fillRect(px - 4, edgeY, pw + 8, 10);
+    ctx.strokeRect(px - 4, edgeY, pw + 8, 10);
+  };
+
+  drawCanyonPillar(0, gapTop, true);
+  drawCanyonPillar(gapBot, playableHeight - gapBot, false);
+
+  if (gate.gateKind === 'thermal_updraft') {
+    // Rising golden-turquoise thermal updraft wind pillar inside the gap
+    const thermGrad = ctx.createLinearGradient(px, gapBot, px, gapTop);
+    thermGrad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+    thermGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.24)');
+    thermGrad.addColorStop(1, 'rgba(253, 224, 71, 0.32)');
+    ctx.fillStyle = thermGrad;
+    ctx.fillRect(px + 4, gapTop, pw - 8, gate.gapHeight);
+
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+    ctx.lineWidth = 2;
+    const chevronCount = mobilePerf ? 3 : 4;
+    for (let i = 0; i < chevronCount; i++) {
+      const phase = (time * 1.4 + i / chevronCount) % 1;
+      const cy = gapBot - phase * gate.gapHeight;
+      ctx.globalAlpha = Math.sin(phase * Math.PI);
+      ctx.beginPath();
+      ctx.moveTo(px + 12, cy + 7);
+      ctx.lineTo(px + pw * 0.5, cy - 6);
+      ctx.lineTo(px + pw - 12, cy + 7);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  } else if (gate.gateKind === 'crystal_wall') {
+    if (!gate.crystalBroken) {
+      // Shatterable crystal glass barrier inside the opening!
+      const cGrad = ctx.createLinearGradient(px, gapTop, px + pw, gapBot);
+      cGrad.addColorStop(0, 'rgba(103, 232, 249, 0.85)');
+      cGrad.addColorStop(0.5, 'rgba(34, 211, 238, 0.62)');
+      cGrad.addColorStop(1, 'rgba(224, 242, 254, 0.88)');
+      ctx.fillStyle = cGrad;
+      ctx.fillRect(px + 10, gapTop + 2, pw - 20, gate.gapHeight - 4);
+      ctx.strokeStyle = '#ECFEFF';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(px + 10, gapTop + 2, pw - 20, gate.gapHeight - 4);
+
+      // Faceted crystal crack lines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 14, gapTop + gate.gapHeight * 0.25);
+      ctx.lineTo(px + pw * 0.55, gapTop + gate.gapHeight * 0.48);
+      ctx.lineTo(px + pw - 14, gapTop + gate.gapHeight * 0.35);
+      ctx.moveTo(px + pw * 0.55, gapTop + gate.gapHeight * 0.48);
+      ctx.lineTo(px + pw * 0.38, gapTop + gate.gapHeight * 0.78);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '900 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('KIR!', px + pw * 0.5, gapTop + gate.gapHeight * 0.5);
+    } else {
+      // Broken crystal sparkle remnants at top & bottom of opening
+      ctx.fillStyle = 'rgba(165, 243, 252, 0.65)';
+      ctx.beginPath();
+      ctx.moveTo(px + 12, gapTop);
+      ctx.lineTo(px + pw * 0.5, gapTop + 14);
+      ctx.lineTo(px + pw - 12, gapTop);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(px + 12, gapBot);
+      ctx.lineTo(px + pw * 0.5, gapBot - 14);
+      ctx.lineTo(px + pw - 12, gapBot);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawSkyAnchorRing(
+  ctx: CanvasRenderingContext2D,
+  ring: SkyAnchorRing,
+  isTargeted: boolean,
+  isLatched: boolean,
+  time: number
+) {
+  ctx.save();
+  const y = ring.y + Math.sin(time * 2.8 + ring.bobPhase) * 6;
+  const r = ring.radius;
+
+  // Target lock / latch outer aura
+  if (isLatched || isTargeted) {
+    const pulse = 1 + Math.sin(time * 8) * 0.12;
+    ctx.strokeStyle = isLatched ? '#34D399' : '#FACC15';
+    ctx.lineWidth = isLatched ? 3.2 : 2.2;
+    ctx.setLineDash(isLatched ? [] : [5, 4]);
+    ctx.beginPath();
+    ctx.arc(ring.x, y, (r + 11) * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Hanging lantern ribbon above anchor ring
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(ring.x, 0);
+  ctx.lineTo(ring.x, y - r);
+  ctx.stroke();
+
+  // Golden/Jade Anchor Ring
+  ctx.fillStyle = isLatched ? 'rgba(52, 211, 153, 0.25)' : 'rgba(250, 204, 21, 0.22)';
+  ctx.beginPath();
+  ctx.arc(ring.x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = ring.swung ? '#34D399' : '#FACC15';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(ring.x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(ring.x, y, r + 2.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Center jewel orb
+  ctx.fillStyle = isLatched ? '#A7F3D0' : '#FEF08A';
+  ctx.beginPath();
+  ctx.arc(ring.x, y, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawStormCloudHazard(
+  ctx: CanvasRenderingContext2D,
+  hazard: StormCloudHazard,
+  time: number,
+  mobilePerf: boolean
+) {
+  ctx.save();
+  const y = hazard.y + Math.sin(time * 2.4 + hazard.bobPhase) * hazard.driftAmp;
+  const r = hazard.radius;
+  ctx.translate(hazard.x, y);
+
+  if (!mobilePerf) {
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Threatening dark storm cloud cluster
+  ctx.fillStyle = '#312E81';
+  ctx.strokeStyle = '#F43F5E';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(-r * 0.42, 4, r * 0.62, 0, Math.PI * 2);
+  ctx.arc(r * 0.42, 4, r * 0.58, 0, Math.PI * 2);
+  ctx.arc(0, -r * 0.22, r * 0.72, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glowing lightning crack core
+  ctx.fillStyle = Math.sin(time * 12 + hazard.id) > 0 ? '#FACC15' : '#FB7185';
+  ctx.beginPath();
+  ctx.moveTo(2, -10);
+  ctx.lineTo(-7, 1);
+  ctx.lineTo(-1, 1);
+  ctx.lineTo(-4, 12);
+  ctx.lineTo(7, -1);
+  ctx.lineTo(1, -1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawElephantTrunkGrappleLine(
+  ctx: CanvasRenderingContext2D,
+  elephant: ElephantState,
+  bodyType: BodyType,
+  anchor: { x: number; y: number },
+  time: number
+) {
+  const sx = elephant.x + 15 * BODY_TYPE_CONFIGS[bodyType].scaleX;
+  const sy = elephant.y + 3 * BODY_TYPE_CONFIGS[bodyType].scaleY;
+  const mx = (sx + anchor.x) * 0.5;
+  const my = (sy + anchor.y) * 0.5 + 10 + Math.sin(time * 14) * 3;
+
+  ctx.save();
+  // Dark outline trunk rope
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.quadraticCurveTo(mx, my, anchor.x, anchor.y);
+  ctx.stroke();
+
+  // Elephant-skin inner trunk rope
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.quadraticCurveTo(mx, my, anchor.x, anchor.y);
+  ctx.stroke();
+
+  // Golden ring grip glow at tip
+  ctx.fillStyle = '#34D399';
+  ctx.beginPath();
+  ctx.arc(anchor.x, anchor.y, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawParachuteEarsAura(
+  ctx: CanvasRenderingContext2D,
+  elephant: ElephantState,
+  bodyType: BodyType,
+  time: number
+) {
+  const bScale = Math.max(BODY_TYPE_CONFIGS[bodyType].scaleX, BODY_TYPE_CONFIGS[bodyType].scaleY);
+  ctx.save();
+  ctx.translate(elephant.x, elephant.y - 6 * bScale);
+  const flutter = Math.sin(time * 14) * 2.5;
+
+  // Giant translucent glider canopy spread above elephant's ears
+  const canopyGrad = ctx.createLinearGradient(0, -34 * bScale, 0, 0);
+  canopyGrad.addColorStop(0, 'rgba(56, 189, 248, 0.85)');
+  canopyGrad.addColorStop(1, 'rgba(254, 240, 138, 0.68)');
+  ctx.fillStyle = canopyGrad;
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-38 * bScale, -4 + flutter);
+  ctx.quadraticCurveTo(-18 * bScale, -38 * bScale, 0, -34 * bScale);
+  ctx.quadraticCurveTo(18 * bScale, -38 * bScale, 38 * bScale, -4 + flutter);
+  ctx.quadraticCurveTo(16 * bScale, -13 * bScale, 0, -10 * bScale);
+  ctx.quadraticCurveTo(-16 * bScale, -13 * bScale, -38 * bScale, -4 + flutter);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Parachute ear-ribs
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(0, -33 * bScale);
+  ctx.lineTo(-15 * bScale, -11 * bScale);
+  ctx.moveTo(0, -33 * bScale);
+  ctx.lineTo(15 * bScale, -11 * bScale);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCannonballAura(
+  ctx: CanvasRenderingContext2D,
+  elephant: ElephantState,
+  bodyType: BodyType,
+  time: number
+) {
+  const r = (ELEPHANT_RADIUS + 8) * Math.max(BODY_TYPE_CONFIGS[bodyType].scaleX, BODY_TYPE_CONFIGS[bodyType].scaleY);
+  ctx.save();
+  ctx.translate(elephant.x, elephant.y);
+  ctx.rotate(time * 9);
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 3.2;
+  ctx.setLineDash([12, 8]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 2, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -2787,6 +3296,26 @@ function drawPipePair(
       sprites?.cap
     );
   }
+
+  if (pipe.isRankedGold) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+    ctx.lineWidth = 2.6;
+    if (topHeight > 0) {
+      ctx.strokeRect(px - capOverhang + 1, topHeight - capHeight + 1, cw - 2, capHeight - 2);
+    }
+    if (bottomHeight > 0) {
+      ctx.strokeRect(px - capOverhang + 1, bottomY + 1, cw - 2, capHeight - 2);
+    }
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (topHeight > 16) {
+      ctx.fillText('★ LİG +2', px + pw * 0.5, topHeight - capHeight * 0.5);
+    }
+    ctx.restore();
+  }
 }
 
 function drawPipeSegment(
@@ -3199,6 +3728,131 @@ function drawElephantSuitOverlay(
     ctx.lineTo(1, 9);
     ctx.closePath();
     ctx.fill();
+  } else if (suitShape === 'tony_montana') {
+    // 80s Tony Montana Ivory/Cream Double-Breasted Boss Blazer
+    const tonySuitGrad = ctx.createLinearGradient(-18, -5, 18, 24);
+    tonySuitGrad.addColorStop(0, '#FFFFFF');
+    tonySuitGrad.addColorStop(0.55, '#F1F5F9');
+    tonySuitGrad.addColorStop(1, '#CBD5E1');
+    ctx.fillStyle = tonySuitGrad;
+    drawBaseTorsoPath(0);
+    ctx.fill();
+
+    // Subtle pinstripe tailored contour lines
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+    ctx.lineWidth = 0.85;
+    for (let sx = -18; sx <= 16; sx += 6) {
+      ctx.beginPath();
+      ctx.moveTo(sx, 4);
+      ctx.lineTo(sx - 2, 22);
+      ctx.stroke();
+    }
+
+    // Deep Crimson / Burgundy Silk Dress Shirt V-Plunge
+    const silkGrad = ctx.createLinearGradient(5, 2, 16, 22);
+    silkGrad.addColorStop(0, '#DC2626');
+    silkGrad.addColorStop(0.55, '#991B1B');
+    silkGrad.addColorStop(1, '#7F1D1D');
+    ctx.fillStyle = silkGrad;
+    ctx.beginPath();
+    ctx.moveTo(4, 1.5);
+    ctx.lineTo(20, 4);
+    ctx.lineTo(13.5, 22);
+    ctx.lineTo(7, 22);
+    ctx.closePath();
+    ctx.fill();
+
+    // 24K Heavy Gold Curb Chain + Coin Medallion across open silk shirt
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2.3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(7.5, 5.5);
+    ctx.quadraticCurveTo(12.8, 12.2, 17.5, 6.2);
+    ctx.stroke();
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(8.5, 6.2);
+    ctx.quadraticCurveTo(12.8, 11.4, 16.5, 6.8);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FDE047';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.arc(12.8, 10.6, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide 80s Sharp Peak Lapels in crisp snowy white
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(4.5, 2);
+    ctx.lineTo(-1.8, 7.5);
+    ctx.lineTo(1.5, 11);
+    ctx.lineTo(8, 21.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(19.5, 4);
+    ctx.lineTo(23.5, 8.2);
+    ctx.lineTo(20.5, 11.5);
+    ctx.lineTo(13.2, 21.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Red Rose Boutonniere pinned on left lapel (leaf + layered ruby rose)
+    ctx.fillStyle = '#16A34A';
+    ctx.beginPath();
+    ctx.ellipse(2.5, 10.2, 2.2, 1.1, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#E11D48';
+    ctx.strokeStyle = '#881337';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.arc(1.2, 8.8, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FB7185';
+    ctx.beginPath();
+    ctx.arc(1.0, 8.5, 1.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Double-Breasted 24K Gold Buttons (2x2) + Cufflink gleam
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 0.75;
+    for (const [bx, by] of [
+      [8.2, 14.2],
+      [14.0, 14.6],
+      [8.0, 18.8],
+      [13.8, 19.2],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(bx, by, 1.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Folded Crimson Silk Pocket Square
+    ctx.fillStyle = '#DC2626';
+    ctx.strokeStyle = '#7F1D1D';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, 10.5);
+    ctx.lineTo(-4.2, 6.8);
+    ctx.lineTo(-1.2, 9.2);
+    ctx.lineTo(0.8, 7.6);
+    ctx.lineTo(1.5, 10.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   } else if (suitShape === 'police') {
     ctx.fillStyle = '#1E3A8A';
     drawBaseTorsoPath(0);
@@ -4489,6 +5143,40 @@ function drawElephantSuitOverlay(
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  } else if (suitShape === 'tony_montana') {
+    // 80s Wide Open Crimson Silk Butterfly Collar framing the white lapels + gold tiepin gleam
+    ctx.beginPath();
+    ctx.moveTo(-21, 1);
+    ctx.quadraticCurveTo(-5, -2, 8, 2);
+    ctx.stroke();
+
+    const collarSilk = '#B91C1C';
+    ctx.fillStyle = collarSilk;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.65;
+    // Left flared butterfly collar wing over white lapel
+    ctx.beginPath();
+    ctx.moveTo(4, 1.5);
+    ctx.lineTo(-4.5, -1.5);
+    ctx.lineTo(-2.5, 5.5);
+    ctx.lineTo(6.5, 5.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Right flared butterfly collar wing
+    ctx.beginPath();
+    ctx.moveTo(19, 3.5);
+    ctx.lineTo(24.5, 1.2);
+    ctx.lineTo(23.5, 7.2);
+    ctx.lineTo(16.5, 6.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Tiny shimmering diamond lapel spark
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(-0.8, 3.4, 1.15, 0, Math.PI * 2);
+    ctx.fill();
   } else if (suitShape === 'vampire') {
     // High spiked Dracula collar framing neck & ear
     ctx.fillStyle = '#DC2626';
@@ -4834,12 +5522,15 @@ export function drawElephant(
     : isPitchBlack
       ? '#000000'
       : adjustHex(baseColor, -42);
+  const isClassicDeluxe = !activeSuitShape && skinItem.shape === 'classic_deluxe';
   let earInnerColor =
     isPitchBlack
       ? '#050507'
       : skinItem.id === 'skin_classic' || skinItem.shape === 'tuxedo'
         ? '#FDA4AF'
-        : lightColor;
+        : isClassicDeluxe
+          ? '#FBCFE8'
+          : lightColor;
 
   if (activeSuitShape === 'bass' || activeSuitShape === 'surypap' || activeSuitShape === 'swamp') {
     baseColor = '#F8FAFC';
@@ -4899,9 +5590,14 @@ export function drawElephant(
   // Flowing Scarf, Coattails, Hood, Leaf Cape, or Petal Halo behind body
   const wave1 = Math.sin(time * 14 + elephant.scarfWave) * 5;
   const wave2 = Math.cos(time * 14 + elephant.scarfWave) * 7;
-  if (activeSuitShape === 'tuxedo' || activeSuitShape === 'pirate') {
-    ctx.fillStyle = activeSuitShape === 'pirate' ? '#7F1D1D' : '#0F172A';
-    ctx.strokeStyle = '#020617';
+  if (activeSuitShape === 'tuxedo' || activeSuitShape === 'pirate' || activeSuitShape === 'tony_montana') {
+    ctx.fillStyle =
+      activeSuitShape === 'pirate'
+        ? '#7F1D1D'
+        : activeSuitShape === 'tony_montana'
+          ? '#F8FAFC'
+          : '#0F172A';
+    ctx.strokeStyle = activeSuitShape === 'tony_montana' ? '#334155' : '#020617';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(-10, 6);
@@ -4912,6 +5608,14 @@ export function drawElephant(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    if (activeSuitShape === 'tony_montana') {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-12, 10.5);
+      ctx.quadraticCurveTo(-24, 11.5 + wave1 * 0.45, -33, 14.5 + wave2 * 0.55);
+      ctx.stroke();
+    }
   } else if (
     activeSuitShape === 'superhero' ||
     activeSuitShape === 'vampire' ||
@@ -5296,6 +6000,15 @@ export function drawElephant(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    if (isClassicDeluxe) {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-6, 7.2);
+      ctx.quadraticCurveTo(-22, 5.5 + wave1, -36, 11 + wave2);
+      ctx.stroke();
+    }
   }
 
   // Legs (Custom character shorts/boots/slippers for Seviyeli costumes)
@@ -5705,6 +6418,19 @@ export function drawElephant(
     ctx.stroke();
   }
 
+  if (!isCharacterTransformSuit && isClassicDeluxe) {
+    // Upgraded pearl-silver savanna elephant: warm cream underbelly & smooth forehead gloss
+    ctx.fillStyle = '#F1F5F9';
+    ctx.beginPath();
+    ctx.ellipse(2, 9.5, 16, 9, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(2, -12.5, 11, 4.2, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   if (bodyType === 'chubby' && !isWearingSuit) {
     ctx.fillStyle = lightColor;
     ctx.globalAlpha = 0.38;
@@ -5746,6 +6472,13 @@ export function drawElephant(
     ctx.ellipse(-10, 5, 9, 12.5, 0.25, 0, Math.PI * 2);
     ctx.fill();
 
+    if (isClassicDeluxe) {
+      ctx.fillStyle = '#FDA4AF';
+      ctx.beginPath();
+      ctx.ellipse(-9.5, 5.5, 5.2, 7.6, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.restore();
   };
 
@@ -5768,6 +6501,22 @@ export function drawElephant(
     ctx.roundRect(-6, 5, 16, 7, 3.5);
     ctx.fill();
     ctx.stroke();
+
+    if (isClassicDeluxe) {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-5, 6, 14, 5, 2.5);
+      ctx.stroke();
+
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(7, 8.5, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // Character-specific head accessories BEFORE trunk/face details
@@ -6155,19 +6904,31 @@ export function drawElephant(
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(eyeX, eyeY, 5.5, 0, Math.PI * 2);
+        ctx.arc(eyeX, eyeY, isClassicDeluxe ? 5.9 : 5.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = isClassicDeluxe ? '#1E293B' : '#0F172A';
         ctx.beginPath();
-        ctx.arc(eyeX + 1.5, eyeY, 2.7, 0, Math.PI * 2);
+        ctx.arc(eyeX + 1.5, eyeY, isClassicDeluxe ? 3.1 : 2.7, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(eyeX + 2.3, eyeY - 1, 1, 0, Math.PI * 2);
+        ctx.arc(eyeX + 2.3, eyeY - 1.1, isClassicDeluxe ? 1.25 : 1, 0, Math.PI * 2);
         ctx.fill();
+
+        if (isClassicDeluxe) {
+          ctx.beginPath();
+          ctx.arc(eyeX + 0.3, eyeY + 1.4, 0.7, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Soft rosy savanna cheek blush
+          ctx.fillStyle = 'rgba(251, 113, 133, 0.42)';
+          ctx.beginPath();
+          ctx.ellipse(eyeX - 4.5, eyeY + 7.2, 3.4, 2.1, -0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 

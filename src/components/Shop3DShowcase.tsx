@@ -34,6 +34,7 @@ interface Shop3DShowcaseProps {
   onOpenCrate: (tier: CrateTier) => void;
   onBuySingleCrate: (tier: CrateTier) => void;
   onSwitchToLeveled?: () => void;
+  isCreator?: boolean;
 }
 
 const CRATE_COLORS: Record<
@@ -1631,6 +1632,28 @@ function buildCosmetic3DGroup(
 
     const auraRing = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.036, 10, 36), accentMat);
     auraRing.rotation.x = Math.PI / 2.3;
+    if (item.shape === 'classic_deluxe') {
+      const blushMat = new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.45 });
+      for (const sx of [-1, 1]) {
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), blushMat);
+        cheek.scale.set(1.2, 0.72, 0.6);
+        cheek.position.set(sx * 0.36, -0.02, 0.54);
+        group.add(cheek);
+      }
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 14), bellyMat);
+      belly.scale.set(0.95, 0.85, 0.6);
+      belly.position.set(0, -0.26, 0.32);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.065, 10, 28), accentMat);
+      collar.rotation.x = Math.PI / 2.15;
+      collar.position.set(0, -0.28, 0.04);
+      const goldGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.085, 0),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.18 })
+      );
+      goldGem.position.set(0, -0.32, 0.58);
+      group.add(belly, collar, goldGem);
+    }
     group.add(earL, earR, innerEarL, innerEarR, trunk, trunkTip, auraRing);
     return {
       group,
@@ -1717,6 +1740,101 @@ function buildCosmetic3DGroup(
             gem.position.set(Math.cos(ang) * 1.04, Math.sin(ang * 2) * 0.3, Math.sin(ang) * 1.04);
             gem.rotation.y = t * 3;
           });
+        },
+      };
+    } else if (item.shape === 'tony_montana') {
+      const ivoryJacketMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.34,
+        metalness: 0.12,
+      });
+      const crimsonSilkMat = new THREE.MeshStandardMaterial({
+        color: 0x991b1b,
+        emissive: 0x450a0a,
+        emissiveIntensity: 0.25,
+        roughness: 0.28,
+        metalness: 0.18,
+      });
+      const gold24kMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.35,
+        roughness: 0.16,
+        metalness: 0.92,
+      });
+      const roseRedMat = new THREE.MeshStandardMaterial({
+        color: 0xe11d48,
+        emissive: 0x881337,
+        emissiveIntensity: 0.3,
+        roughness: 0.35,
+      });
+      const leafGreenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 });
+
+      const torso = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.58, 0.52, 1.12, 20),
+        ivoryJacketMat
+      );
+      torso.position.y = -0.04;
+      const silkChest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.64, 0.54), crimsonSilkMat);
+      silkChest.position.set(0, 0.16, 0.24);
+
+      // 80s sharp white shoulder pads & wide peak lapels
+      for (const sx of [-1, 1]) {
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.56), ivoryJacketMat);
+        pad.position.set(sx * 0.58, 0.44, 0.02);
+        pad.rotation.z = sx * -0.14;
+        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.66, 0.12), ivoryJacketMat);
+        lapel.position.set(sx * 0.28, 0.16, 0.52);
+        lapel.rotation.z = sx * -0.26;
+        lapel.rotation.y = sx * 0.18;
+        const butterflyCollar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.26, 0.2, 0.18),
+          crimsonSilkMat
+        );
+        butterflyCollar.position.set(sx * 0.26, 0.5, 0.3);
+        butterflyCollar.rotation.z = sx * 0.35;
+        group.add(pad, lapel, butterflyCollar);
+      }
+
+      // 24K chunky gold chain & coin medallion
+      const chainArc = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.036, 10, 26), gold24kMat);
+      chainArc.position.set(0, 0.28, 0.49);
+      chainArc.rotation.x = 0.35;
+      const medallion = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), gold24kMat);
+      medallion.position.set(0, 0.09, 0.56);
+
+      // Red Rose Boutonniere on left lapel + Pocket square + 4 double-breasted gold buttons
+      const roseBud = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1, 0), roseRedMat);
+      roseBud.position.set(-0.34, 0.28, 0.58);
+      const roseLeaf = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 4), leafGreenMat);
+      roseLeaf.position.set(-0.27, 0.21, 0.56);
+      roseLeaf.rotation.z = -0.8;
+      const pocketSquare = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.16, 4), roseRedMat);
+      pocketSquare.position.set(0.34, 0.02, 0.52);
+
+      for (const [bx, by] of [
+        [-0.14, -0.14],
+        [0.14, -0.14],
+        [-0.14, -0.34],
+        [0.14, -0.34],
+      ]) {
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 12), gold24kMat);
+        btn.rotation.x = Math.PI / 2;
+        btn.position.set(bx, by, 0.53);
+        group.add(btn);
+      }
+
+      const haloRing = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.032, 10, 40), gold24kMat);
+      haloRing.rotation.x = Math.PI / 2.6;
+      group.add(torso, silkChest, chainArc, medallion, roseBud, roseLeaf, pocketSquare, haloRing);
+
+      return {
+        group,
+        animate: (t) => {
+          group.position.y = Math.sin(t * 2.4) * 0.1;
+          group.rotation.y = t * 0.58;
+          haloRing.rotation.z = t * 1.4;
+          medallion.rotation.y = t * 2.5;
         },
       };
     } else if (
@@ -1928,6 +2046,7 @@ export default function Shop3DShowcase({
   onOpenCrate,
   onBuySingleCrate,
   onSwitchToLeveled,
+  isCreator = false,
 }: Shop3DShowcaseProps) {
   const [section, setSection] = useState<ShowcaseSection>('crates');
   const [selectedCrate, setSelectedCrate] = useState<CrateTier>('special');
@@ -1962,9 +2081,10 @@ export default function Shop3DShowcase({
       black: [],
     };
     for (const item of COSMETIC_CATALOG) {
+      if (item.creatorOnly && (!isCreator || !unlockedSet.has(item.id))) continue;
       if (item.secretQuestOnly && !unlockedSet.has(item.id)) continue;
       if (item.hiddenUntilUnlocked && !unlockedSet.has(item.id)) continue;
-      if (item.cost === 0 && !item.dropOnly) continue; // skip free "none/classic" defaults
+      if (item.cost === 0 && !item.dropOnly && item.id !== 'skin_savanna_deluxe') continue; // skip free "none/classic" defaults except Savan Incisi
       if (item.leveledOnly && gameMode !== 'leveled') continue;
       if (item.category === 'suit') {
         if (isSpecialCostumeItem(item)) {
@@ -1983,7 +2103,7 @@ export default function Shop3DShowcase({
       }
     }
     return map;
-  }, [gameMode, unlockedSet]);
+  }, [gameMode, isCreator, unlockedSet]);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const chestOpenRef = useRef<boolean>(false);
@@ -2541,7 +2661,7 @@ export default function Shop3DShowcase({
                 <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-950/75 via-purple-950/60 to-slate-900 border border-amber-400/55 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[11px] font-extrabold text-amber-300">
-                      Özel İmparator Kasası (%60 Özel Düşüş)
+                      Özel İmparator Kasası (%12 Özel Düşüş)
                     </div>
                     <div className="text-[10px] text-slate-300 truncate">
                       Buradan yalnızca Kasa alınır; özel eşyaları 3D incele!

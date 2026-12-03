@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { BookmarkPlus, Check, RefreshCw, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, BookmarkPlus, Check, RefreshCw, Trash2, X } from 'lucide-react';
 import { COSMETIC_BY_ID } from '../data/cosmetics';
 import {
   BODY_TYPE_CONFIGS,
@@ -43,6 +43,16 @@ export default function SavedCharactersModal({
 }: SavedCharactersModalProps) {
   const [presetName, setPresetName] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    preset: SavedCharacterPreset;
+    stage: 1 | 2;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPendingDelete(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -254,7 +264,7 @@ export default function SavedCharactersModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeletePreset(preset.id)}
+                          onClick={() => setPendingDelete({ preset, stage: 1 })}
                           title="Kayıtlı karakteri sil"
                           className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition-colors cursor-pointer"
                         >
@@ -268,6 +278,84 @@ export default function SavedCharactersModal({
             </div>
           )}
         </div>
+
+        {/* Two-step Delete Confirmation Overlay */}
+        {pendingDelete && (
+          <div
+            className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPendingDelete(null)}
+          >
+            <div
+              className={`w-full max-w-[360px] rounded-2xl border p-4 shadow-2xl transition-colors ${
+                pendingDelete.stage === 2
+                  ? 'bg-rose-950/95 border-rose-400/70'
+                  : 'bg-slate-900 border-amber-400/50'
+              }`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3">
+                <div
+                  className={`p-2.5 rounded-xl shrink-0 ${
+                    pendingDelete.stage === 2
+                      ? 'bg-rose-500/25 text-rose-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Onay {pendingDelete.stage}/2
+                  </div>
+                  <h3 className="mt-0.5 text-sm font-extrabold text-white leading-snug">
+                    {pendingDelete.stage === 1
+                      ? `"${pendingDelete.preset.name}" kombinini silmek istediğine emin misin?`
+                      : `Son kez soruyorum: Gerçekten silmek istediğine emin misin?`}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-300 leading-relaxed">
+                    {pendingDelete.stage === 1
+                      ? 'Bu kayıtlı kostüm kombinin listeden kaldırılacak (sahip olduğun kozmetikler silinmez).'
+                      : `"${pendingDelete.preset.name}" kaydı kalıcı olarak silinecek ve geri alınamayacak.`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(null)}
+                  className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                {pendingDelete.stage === 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingDelete((prev) => (prev ? { ...prev, stage: 2 } : null))
+                    }
+                    className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer"
+                  >
+                    Eminim, Sil
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = pendingDelete.preset;
+                      onDeletePreset(target.id);
+                      setPendingDelete(null);
+                      showTempFeedback(`"${target.name}" silindi.`);
+                    }}
+                    className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-extrabold transition-colors cursor-pointer shadow-lg"
+                  >
+                    Evet, Kalıcı Sil
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

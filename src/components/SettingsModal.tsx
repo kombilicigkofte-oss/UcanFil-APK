@@ -18,7 +18,12 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { AudioSettings } from '../utils/sound';
+import {
+  AudioSettings,
+  LEVEL_COMPLETE_SOUND_OPTIONS,
+  LevelCompleteSoundStyle,
+  soundEngine,
+} from '../utils/sound';
 import StyledPlayerName from './StyledPlayerName';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
@@ -288,6 +293,48 @@ export default function SettingsModal({
                 }
                 className="flex-1 accent-amber-400 cursor-pointer disabled:opacity-40"
               />
+            </div>
+
+            <div className="pt-2 border-t border-slate-700/70">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-bold text-slate-200">
+                  Bölüm Sonu Zafer Sesi (5 Farklı Tema)
+                </span>
+                <span className="text-[10px] text-amber-300 font-semibold">Dokun &amp; Dinle</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {LEVEL_COMPLETE_SOUND_OPTIONS.map((opt) => {
+                  const active = (audioSettings.levelCompleteStyle || 'random') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!audioSettings.sfxEnabled}
+                      onClick={() => {
+                        onChangeAudioSettings({ levelCompleteStyle: opt.id });
+                        soundEngine.playLevelComplete(
+                          false,
+                          opt.id === 'random'
+                            ? undefined
+                            : (opt.id as Exclude<LevelCompleteSoundStyle, 'random'>)
+                        );
+                      }}
+                      className={`px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer disabled:opacity-40 touch-manipulation ${
+                        active
+                          ? 'bg-amber-500/20 border-amber-400 text-white'
+                          : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold leading-tight truncate">
+                        {opt.label}
+                      </div>
+                      <div className="text-[9px] text-slate-400 leading-tight truncate mt-0.5">
+                        {opt.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

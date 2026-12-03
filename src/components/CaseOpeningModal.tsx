@@ -442,7 +442,7 @@ export default function CaseOpeningModal({
               {tier === 'mythic'
                 ? 'Mitik Kasa açılıyor... 3 eşya birden geliyor!'
                 : tier === 'special'
-                  ? 'Özel İmparator Kasası dönüyor... %60 Özel Altın Halka şansı!'
+                  ? 'Özel İmparator Kasası dönüyor... %12 Özel Altın Halka şansı!'
                   : tier === 'toon_pet'
                     ? 'Çizgi Pet Sandığı açılıyor... Sevimli pet yoldaşı şansı!'
                     : tier === 'toon_costume'

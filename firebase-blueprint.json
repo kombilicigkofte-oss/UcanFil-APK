@@ -84,7 +84,7 @@
         "dailyQuestsProgress": { "type": "object", "description": "Daily quest progress counters keyed by quest ID." },
         "dailyQuestsClaimed": { "type": "array", "description": "Claimed daily quest IDs for the current date (max 3)." },
         "preferredDifficulty": { "type": "string", "enum": ["easy", "classic", "turbo"] },
-        "preferredGameMode": { "type": "string", "enum": ["classic", "leveled"] },
+        "preferredGameMode": { "type": "string", "enum": ["classic", "leveled", "league"] },
         "unlockedLevel": { "type": "number" },
         "completedLevels": { "type": "number" },
         "bestLevelScore": { "type": "number" },

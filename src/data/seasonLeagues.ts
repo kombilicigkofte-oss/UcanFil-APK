@@ -293,6 +293,34 @@ export function getHigherLeagueTier(a: LeagueTierId, b: LeagueTierId): LeagueTie
   return orderA >= orderB ? a : b;
 }
 
+export interface LeagueArenaRules {
+  tier: LeagueTierDefinition;
+  speedMultiplier: number;
+  gapReduction: number;
+  movingPipeChance: number;
+  movingPipeAmp: number;
+  movingPipeSpeed: number;
+  winTargetScore: number;
+  lpMultiplier: number;
+  peanutWinBonus: number;
+}
+
+export function getLeagueArenaRules(points: number): LeagueArenaRules {
+  const tier = getLeagueTierForPoints(points);
+  const o = tier.order;
+  return {
+    tier,
+    speedMultiplier: 1.04 + o * 0.045,
+    gapReduction: o * 5,
+    movingPipeChance: o === 0 ? 0.14 : Math.min(0.62, 0.2 + o * 0.07),
+    movingPipeAmp: 14 + o * 4.5,
+    movingPipeSpeed: 1.55 + o * 0.22,
+    winTargetScore: 8 + o * 2,
+    lpMultiplier: 1.6,
+    peanutWinBonus: 12 + o * 6,
+  };
+}
+
 export function calculateRunLeaguePointsDelta(params: {
   currentPoints: number;
   score: number;
@@ -311,21 +339,33 @@ export function calculateRunLeaguePointsDelta(params: {
   const prevTier = getLeagueTierForPoints(currentPoints);
 
   let rawDelta = 0;
-  if (didWin) {
+  if (gameMode === 'league') {
+    if (didWin) {
+      const baseGain = 26 + Math.min(110, Math.floor(score * 2.5));
+      const streakBoost = Math.min(40, Math.max(0, currentStreak) * 4);
+      rawDelta = Math.round(baseGain * 1.6 + streakBoost);
+    } else if (prevTier.id === 'bronze') {
+      rawDelta = score >= 3 ? 8 : 0;
+    } else {
+      const basePenalty = prevTier.order >= 5 ? 28 : prevTier.order >= 3 ? 19 : 12;
+      const scoreMitigation = Math.min(basePenalty - 2, Math.floor(score * 1.5));
+      rawDelta = -(basePenalty - scoreMitigation);
+    }
+  } else if (didWin) {
     const baseGain =
       gameMode === 'leveled'
-        ? 26 + Math.min(48, Math.floor(leveledLevel * 1.4)) + Math.min(35, Math.floor(score * 0.9))
-        : 18 + Math.min(95, Math.floor(score * 2.2));
-    const diffMult = difficulty === 'turbo' ? 1.35 : difficulty === 'classic' ? 1.1 : 1.0;
-    const streakBoost = Math.min(35, Math.max(0, currentStreak) * 3);
+        ? 18 + Math.min(34, Math.floor(leveledLevel * 1.1)) + Math.min(24, Math.floor(score * 0.65))
+        : 12 + Math.min(60, Math.floor(score * 1.4));
+    const diffMult = difficulty === 'turbo' ? 1.25 : difficulty === 'classic' ? 1.05 : 0.9;
+    const streakBoost = Math.min(20, Math.max(0, currentStreak) * 2);
     rawDelta = Math.round(baseGain * diffMult + streakBoost);
   } else {
-    // No LP loss inside Bronze; small forgiveness when player still got a decent score
-    if (prevTier.id === 'bronze') {
-      rawDelta = score >= 3 ? 6 : 0;
+    // Casual classic/leveled modes still track gentle LP without harsh ranked drop in bronze/silver
+    if (prevTier.order <= 1) {
+      rawDelta = score >= 3 ? 4 : 0;
     } else {
-      const basePenalty = prevTier.order >= 5 ? 24 : prevTier.order >= 3 ? 16 : 10;
-      const scoreMitigation = Math.min(basePenalty - 2, Math.floor(score * 2));
+      const basePenalty = prevTier.order >= 5 ? 16 : prevTier.order >= 3 ? 11 : 7;
+      const scoreMitigation = Math.min(basePenalty - 1, Math.floor(score * 1.5));
       rawDelta = -(basePenalty - scoreMitigation);
     }
   }

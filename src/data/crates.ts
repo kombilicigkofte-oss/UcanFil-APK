@@ -20,7 +20,7 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     unitCost: 18,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 5,
-    description: 'Rulet çarkıyla rastgele 1 kozmetik çıkarır (%5 Mitik şansı!).',
+    description: 'Rulet çarkıyla rastgele 1 kozmetik çıkarır (Tekrarlarda +5F iade, %0.3 Mitik).',
   },
   epic: {
     id: 'epic',
@@ -28,7 +28,7 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     unitCost: 45,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 5,
-    description: 'Destansı, Efsanevi ve %18 Mitik şanslı özel kutu.',
+    description: 'Nadir, Destansı (%30), Efsanevi (%10) ve Mitik (%2) şanslı özel kutu.',
   },
   toon_chaos: {
     id: 'toon_chaos',
@@ -37,9 +37,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 25,
     isCartoon: true,
-    badgeText: 'Çizgi Film Serisi!',
+    badgeText: 'Çizgi Film Serisi (%42)!',
     description:
-      'Çizgi film evreninden havalı yeni şapkalar, gözlükler, izler ve süper kostümler çıkarır (%28 Mitik!).',
+      'Çizgi film serisinden şapka, gözlük ve izler düşürür (%42 çizgi havuz · tekrar iadeli).',
   },
   toon_pet: {
     id: 'toon_pet',
@@ -48,9 +48,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 40,
     isCartoon: true,
-    badgeText: '%85 Pet Garantisi!',
+    badgeText: '%30 Pet Düşüşü!',
     description:
-      'Açılmamış evcil hayvanın varsa %85 olasılıkla yeni animasyonlu bir Pet düşürür!',
+      '%30 olasılıkla animasyonlu Pet Yoldaş, aksi halde nadir/destansı kozmetik çıkarır.',
   },
   toon_costume: {
     id: 'toon_costume',
@@ -59,9 +59,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 50,
     isCartoon: true,
-    badgeText: 'Nadir Kostüm Havuzu (%22)',
+    badgeText: 'Nadir Kostüm (%6)',
     description:
-      'Özel çizgi film ve mağaza kostümlerini (%22 şans) veya yüksek nadirlikli kozmetik düşürür!',
+      'Özel kostüm (%6 şans) veya nadir-mitik kozmetik düşürür (%0.25 Gizli Kostüm!).',
   },
   outfit: {
     id: 'outfit',
@@ -71,7 +71,7 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     duplicateRefundPerSlot: 20,
     badgeText: 'Aşırı Nadir (1/5.000+)',
     description:
-      "14 özel kıyafet düşürebilir (1/5.000+), tutmazsa %25 Mitik veya Destansı/Efsanevi verir.",
+      "14 efsane kıyafeti düşürebilir (1/5.000+), tutmazsa nadir/destansı kozmetik verir.",
   },
   leveled_outfit: {
     id: 'leveled_outfit',
@@ -80,9 +80,9 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 20,
     leveledOnly: true,
-    badgeText: 'Seviyeli Özel (%22)',
+    badgeText: 'Seviyeli Özel (%7)',
     description:
-      'Sadece Seviyeli moda özel 5 kostüm (Surypap, Bass, Swamp, Frind, Filyman) %22 şansla düşürebilir!',
+      'Seviyeli moda özel 5 kostüm (Surypap, Bass, Swamp, Frind, Filyman) %7 şansla düşer!',
   },
   special: {
     id: 'special',
@@ -90,18 +90,18 @@ export const CRATE_TIER_CONFIGS: Record<CrateTier, CrateTierConfig> = {
     unitCost: 320,
     dropsPerOpen: 1,
     duplicateRefundPerSlot: 60,
-    badgeText: 'Özel Koleksiyon (%35)',
+    badgeText: 'Özel Koleksiyon (%12)',
     description:
-      'Özel Altın Halka Koleksiyonu (%35 şans) veya garantili Mitik/Efsanevi kozmetik düşürür!',
+      'Özel Altın Halka Koleksiyonu (%12 şans) veya yüksek nadirlikli kozmetik düşürür!',
   },
   mythic: {
     id: 'mythic',
     name: 'Kırmızı Mitik Kasa',
     unitCost: 1100,
     dropsPerOpen: 3,
-    duplicateRefundPerSlot: 100,
-    badgeText: '15 Kırmızı Kasa Özel + 3 Eşya!',
-    description: 'Tek açılışta 3 eşya! Sadece bu kırmızı kutudan çıkan 15 özel efsanevi & mitik eşyayı düşürür!',
+    duplicateRefundPerSlot: 120,
+    badgeText: 'Kırmızı Özel (%22/%12) + 3 Eşya',
+    description: 'Tek açılışta 3 eşya! İlk slotta %22, diğerlerinde %12 Kırmızı Kasa Özel şansı!',
   },
 };
 

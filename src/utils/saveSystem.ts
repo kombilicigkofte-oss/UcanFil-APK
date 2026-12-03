@@ -78,6 +78,7 @@ export const DEFAULT_UNLOCKED_IDS = [
   'hat_none',
   'glasses_none',
   'skin_classic',
+  'skin_savanna_deluxe',
   'trail_none',
   'pet_none',
 ];
@@ -365,7 +366,7 @@ export function canonicalizeProfile(raw: Partial<SavedProfile>): SavedProfile {
   const dynamicWeatherEnabled = raw.dynamicWeatherEnabled !== false;
 
   return {
-    gameMode: raw.gameMode === 'leveled' ? 'leveled' : 'classic',
+    gameMode: raw.gameMode === 'leveled' || raw.gameMode === 'league' ? raw.gameMode : 'classic',
     difficulty:
       raw.difficulty === 'easy' || raw.difficulty === 'turbo' ? raw.difficulty : 'classic',
     bodyType: baseBodyType,
